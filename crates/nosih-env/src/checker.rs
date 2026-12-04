@@ -212,93 +212,121 @@ async fn check_smart_contracts(
     cfg: &NosihConfig,
     rpc_ok: bool,
 ) -> Vec<ServiceCheckResult> {
-    let mut results = Vec::with_capacity(9);
+    let entries = cfg.blockchain.contract_entries();
     let rpc_url = cfg.blockchain.rpc_url.as_deref();
+    let mut indexed_results: Vec<(usize, ServiceCheckResult)> = Vec::with_capacity(entries.len());
+    let mut join_set: tokio::task::JoinSet<(usize, ServiceCheckResult)> =
+        tokio::task::JoinSet::new();
 
-    for (env_key, display_name, addr_opt) in cfg.blockchain.contract_entries() {
+    for (idx, (env_key, display_name, addr_opt)) in entries.into_iter().enumerate() {
         let id = format!("contract_{}", display_name.to_ascii_lowercase());
         let Some(addr) = addr_opt else {
-            results.push(ServiceCheckResult {
-                id,
-                name: format!("Contract: {}", display_name),
-                category: "Smart Contracts".to_string(),
-                status: CheckStatus::Skipped,
-                latency_ms: 0,
-                summary: format!("{} is unset", env_key),
-                diagnostic: None,
-                fix_hint: Some(format!("Set {} to the deployed contract address.", env_key)),
-            });
+            indexed_results.push((
+                idx,
+                ServiceCheckResult {
+                    id,
+                    name: format!("Contract: {}", display_name),
+                    category: "Smart Contracts".to_string(),
+                    status: CheckStatus::Skipped,
+                    latency_ms: 0,
+                    summary: format!("{} is unset", env_key),
+                    diagnostic: None,
+                    fix_hint: Some(format!("Set {} to the deployed contract address.", env_key)),
+                },
+            ));
             continue;
         };
 
         if !is_hex_address(addr) {
-            results.push(ServiceCheckResult {
-                id,
-                name: format!("Contract: {}", display_name),
-                category: "Smart Contracts".to_string(),
-                status: CheckStatus::Fail,
-                latency_ms: 0,
-                summary: format!("Invalid EVM address syntax for {}", env_key),
-                diagnostic: Some(format!("Value `{}` is not a 42-char 0x hex address", addr)),
-                fix_hint: Some(format!("Provide a valid 0x-prefixed 20-byte hex address for {}.", env_key)),
-            });
+            indexed_results.push((
+                idx,
+                ServiceCheckResult {
+                    id,
+                    name: format!("Contract: {}", display_name),
+                    category: "Smart Contracts".to_string(),
+                    status: CheckStatus::Fail,
+                    latency_ms: 0,
+                    summary: format!("Invalid EVM address syntax for {}", env_key),
+                    diagnostic: Some(format!("Value `{}` is not a 42-char 0x hex address", addr)),
+                    fix_hint: Some(format!(
+                        "Provide a valid 0x-prefixed 20-byte hex address for {}.",
+                        env_key
+                    )),
+                },
+            ));
             continue;
         }
 
         if !rpc_ok || rpc_url.is_none() {
-            results.push(ServiceCheckResult {
-                id,
-                name: format!("Contract: {}", display_name),
-                category: "Smart Contracts".to_string(),
-                status: CheckStatus::Skipped,
-                latency_ms: 0,
-                summary: "Skipped bytecode check because EVM RPC is unavailable".to_string(),
-                diagnostic: None,
-                fix_hint: Some("Resolve EVM RPC connectivity to verify deployed bytecode.".to_string()),
-            });
+            indexed_results.push((
+                idx,
+                ServiceCheckResult {
+                    id,
+                    name: format!("Contract: {}", display_name),
+                    category: "Smart Contracts".to_string(),
+                    status: CheckStatus::Skipped,
+                    latency_ms: 0,
+                    summary: "Skipped bytecode check because EVM RPC is unavailable".to_string(),
+                    diagnostic: None,
+                    fix_hint: Some(
+                        "Resolve EVM RPC connectivity to verify deployed bytecode.".to_string(),
+                    ),
+                },
+            ));
             continue;
         }
 
-        let start = Instant::now();
-        let url = rpc_url.unwrap_or_default();
-        match json_rpc_call(client, url, "eth_getCode", json!([addr, "latest"])).await {
-            Ok(code_hex) => {
-                let trimmed = code_hex.trim();
-                let hex_body = trimmed
-                    .strip_prefix("0x")
-                    .or_else(|| trimmed.strip_prefix("0X"))
-                    .unwrap_or(trimmed);
-                let has_code = !hex_body.is_empty() && hex_body.bytes().any(|b| b != b'0');
-                if has_code {
-                    let byte_len = hex_body.len() / 2;
-                    results.push(ServiceCheckResult {
-                        id,
-                        name: format!("Contract: {}", display_name),
-                        category: "Smart Contracts".to_string(),
-                        status: CheckStatus::Pass,
-                        latency_ms: start.elapsed().as_millis() as u64,
-                        summary: format!("Deployed bytecode verified ({} bytes)", byte_len),
-                        diagnostic: None,
-                        fix_hint: None,
-                    });
-                } else {
-                    results.push(ServiceCheckResult {
-                        id,
-                        name: format!("Contract: {}", display_name),
-                        category: "Smart Contracts".to_string(),
-                        status: CheckStatus::Degraded,
-                        latency_ms: start.elapsed().as_millis() as u64,
-                        summary: "Address has no deployed bytecode (EOA or undeployed)".to_string(),
-                        diagnostic: Some(format!("eth_getCode returned `{}`", trimmed)),
-                        fix_hint: Some(format!(
-                            "Deploy {} to the configured chain and update {}.",
-                            display_name, env_key
-                        )),
-                    });
+        let client_cloned = client.clone();
+        let url_owned = rpc_url.unwrap_or_default().to_string();
+        let addr_owned = addr.to_string();
+
+        join_set.spawn(async move {
+            let start = Instant::now();
+            let result = match json_rpc_call(
+                &client_cloned,
+                &url_owned,
+                "eth_getCode",
+                json!([addr_owned, "latest"]),
+            )
+            .await
+            {
+                Ok(code_hex) => {
+                    let trimmed = code_hex.trim();
+                    let hex_body = trimmed
+                        .strip_prefix("0x")
+                        .or_else(|| trimmed.strip_prefix("0X"))
+                        .unwrap_or(trimmed);
+                    let has_code = !hex_body.is_empty() && hex_body.bytes().any(|b| b != b'0');
+                    if has_code {
+                        let byte_len = hex_body.len() / 2;
+                        ServiceCheckResult {
+                            id,
+                            name: format!("Contract: {}", display_name),
+                            category: "Smart Contracts".to_string(),
+                            status: CheckStatus::Pass,
+                            latency_ms: start.elapsed().as_millis() as u64,
+                            summary: format!("Deployed bytecode verified ({} bytes)", byte_len),
+                            diagnostic: None,
+                            fix_hint: None,
+                        }
+                    } else {
+                        ServiceCheckResult {
+                            id,
+                            name: format!("Contract: {}", display_name),
+                            category: "Smart Contracts".to_string(),
+                            status: CheckStatus::Degraded,
+                            latency_ms: start.elapsed().as_millis() as u64,
+                            summary: "Address has no deployed bytecode (EOA or undeployed)"
+                                .to_string(),
+                            diagnostic: Some(format!("eth_getCode returned `{}`", trimmed)),
+                            fix_hint: Some(format!(
+                                "Deploy {} to the configured chain and update {}.",
+                                display_name, env_key
+                            )),
+                        }
+                    }
                 }
-            }
-            Err(e) => {
-                results.push(ServiceCheckResult {
+                Err(e) => ServiceCheckResult {
                     id,
                     name: format!("Contract: {}", display_name),
                     category: "Smart Contracts".to_string(),
@@ -307,12 +335,20 @@ async fn check_smart_contracts(
                     summary: format!("eth_getCode failed for {}", display_name),
                     diagnostic: Some(e),
                     fix_hint: Some("Check RPC rate limits and contract address.".to_string()),
-                });
-            }
+                },
+            };
+            (idx, result)
+        });
+    }
+
+    while let Some(joined) = join_set.join_next().await {
+        if let Ok(item) = joined {
+            indexed_results.push(item);
         }
     }
 
-    results
+    indexed_results.sort_by_key(|(idx, _)| *idx);
+    indexed_results.into_iter().map(|(_, res)| res).collect()
 }
 
 async fn check_ipfs(client: &Client, cfg: &NosihConfig) -> ServiceCheckResult {

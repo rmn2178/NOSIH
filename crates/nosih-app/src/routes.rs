@@ -4,8 +4,9 @@ use crate::assets::serve_embedded_asset;
 use crate::state::{resolve_demo_persona, AppState, AuthSession};
 use crate::sync;
 use axum::body::Bytes;
-use axum::extract::{Path as AxumPath, Query, State};
-use axum::http::{header, StatusCode};
+use axum::extract::{DefaultBodyLimit, Path as AxumPath, Query, Request, State};
+use axum::http::{header, HeaderValue, Method, StatusCode};
+use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -31,7 +32,42 @@ use std::sync::Arc;
 use tower_http::cors::CorsLayer;
 use uuid::Uuid;
 
+const SECONDS_PER_DAY: i64 = 86_400;
+const BPS_DENOMINATOR: u16 = 10_000;
+const DEFAULT_INACTIVITY_DAYS: u32 = 90;
+
+async fn security_headers(req: Request, next: Next) -> Response {
+    let mut res = next.run(req).await;
+    let headers = res.headers_mut();
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    headers.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
+    headers.insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("no-referrer"),
+    );
+    headers.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static(
+            "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:",
+        ),
+    );
+    res
+}
+
 pub fn build_router(state: Arc<AppState>) -> Router {
+    let cors = CorsLayer::new()
+        .allow_origin([
+            HeaderValue::from_static("http://127.0.0.1:7878"),
+            HeaderValue::from_static("http://localhost:7878"),
+            HeaderValue::from_static("http://127.0.0.1:8787"),
+            HeaderValue::from_static("http://localhost:8787"),
+        ])
+        .allow_methods([Method::GET, Method::POST, Method::OPTIONS])
+        .allow_headers([header::CONTENT_TYPE, header::AUTHORIZATION]);
+
     Router::new()
         .route("/api/status", get(get_status))
         .route("/api/env/paste", post(post_env_paste))
@@ -61,7 +97,9 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/api/tx/verify", post(post_tx_verify))
         .route("/api/chain/sync", post(post_chain_sync))
         .fallback(serve_embedded_asset)
-        .layer(CorsLayer::permissive())
+        .layer(DefaultBodyLimit::max(2 * 1024 * 1024))
+        .layer(middleware::from_fn(security_headers))
+        .layer(cors)
         .with_state(state)
 }
 
@@ -190,7 +228,7 @@ async fn get_status(State(state): State<Arc<AppState>>) -> Json<Value> {
         "last_check": last_check,
         "auth": auth,
         "clock_offset_secs": clock_offset_secs,
-        "clock_offset_days": clock_offset_secs / 86_400,
+        "clock_offset_days": clock_offset_secs / SECONDS_PER_DAY,
         "event_count": event_count,
         "last_synced_block": last_synced_block
     }))
@@ -387,14 +425,18 @@ async fn get_graph(
 ) -> Json<Value> {
     let events = state.events.read().await.clone();
     let offset = *state.clock_offset_secs.read().await;
-    let mut graph_state = fold_events_until(&events, query.at);
+    let (mut graph_state, state_root) = if query.at.is_none() {
+        state.latest_graph().await
+    } else {
+        let gs = fold_events_until(&events, query.at);
+        let root = gs.state_root();
+        (gs, root)
+    };
     if query.at.is_none() && offset != 0 {
         if let Some(as_of) = graph_state.as_of_ts {
             graph_state.as_of_ts = Some(as_of.saturating_add(offset));
         }
     }
-
-    let state_root = graph_state.state_root();
     let risk_radar = compute_risk_radar(&graph_state);
     let view = query.view.unwrap_or_else(|| "full".to_string());
 
@@ -441,8 +483,8 @@ async fn get_node_detail(
     State(state): State<Arc<AppState>>,
     AxumPath(id): AxumPath<String>,
 ) -> Response {
+    let (graph_state, _) = state.latest_graph().await;
     let events = state.events.read().await.clone();
-    let graph_state = fold_events_until(&events, None);
 
     let Some(node) = graph_state.nodes.get(&id).cloned() else {
         return (
@@ -595,15 +637,14 @@ async fn post_codetrace_scan(
         reuse_event = Some(ev);
     }
 
-    let events = state.events.read().await.clone();
-    let graph_state = fold_events_until(&events, None);
+    let (_graph_state, state_root) = state.latest_graph().await;
 
     Json(json!({
         "ok": true,
         "finding": finding,
         "scan_event": scan_event,
         "reuse_event": reuse_event,
-        "state_root": graph_state.state_root()
+        "state_root": state_root
     }))
 }
 
@@ -632,8 +673,7 @@ async fn post_openfund_simulate(
     Json(req): Json<OpenFundSimulateRequest>,
 ) -> Response {
     let pid = req.project_id.trim().to_lowercase();
-    let events_snapshot = state.events.read().await.clone();
-    let graph_state = fold_events_until(&events_snapshot, None);
+    let (graph_state, _state_root) = state.latest_graph().await;
 
     // Check for an accepted/signed OpenFund agreement on this project
     let agreement = graph_state.agreements.values().find(|a| {
@@ -772,8 +812,7 @@ async fn post_openfund_simulate(
         })
         .await;
 
-    let updated_events = state.events.read().await.clone();
-    let updated_root = fold_events_until(&updated_events, None).state_root();
+    let (_updated_graph, updated_root) = state.latest_graph().await;
 
     (
         StatusCode::OK,
@@ -875,7 +914,7 @@ async fn post_succession_action(
         }
         "fast_forward_days" => {
             let days = req.days.unwrap_or(95);
-            let delta_secs = days.saturating_mul(86_400);
+            let delta_secs = days.saturating_mul(SECONDS_PER_DAY);
             let new_offset = {
                 let mut guard = state.clock_offset_secs.write().await;
                 *guard = guard.saturating_add(delta_secs);
@@ -902,7 +941,7 @@ async fn post_succession_action(
                     "action": "fast_forward_days",
                     "added_days": days,
                     "clock_offset_secs": new_offset,
-                    "clock_offset_days": new_offset / 86_400,
+                    "clock_offset_days": new_offset / SECONDS_PER_DAY,
                     "effective_ts": effective_ts,
                     "anvil_synced": anvil_synced,
                     "anvil_sync_note": anvil_sync_note
@@ -936,7 +975,7 @@ async fn post_succession_action(
                         "policy_id": format!("succ:{}", pid),
                         "primary_maintainer_id": "alice",
                         "designated_successors": ["dev-a", "dev-b"],
-                        "inactivity_threshold_days": 90,
+                        "inactivity_threshold_days": DEFAULT_INACTIVITY_DAYS,
                         "status": "Triggered"
                     }),
                 })
@@ -1000,8 +1039,7 @@ async fn post_succession_action(
         }
         "successor_claim" => {
             // Verify actor is an authorized designated successor for this project
-            let events_snapshot = state.events.read().await.clone();
-            let graph_state = fold_events_until(&events_snapshot, None);
+            let (graph_state, _state_root) = state.latest_graph().await;
             let designated_successors: Vec<String> = graph_state
                 .successions
                 .get(&pid)
@@ -1083,7 +1121,7 @@ async fn post_succession_action(
                         "policy_id": format!("succ:{}", pid),
                         "primary_maintainer_id": persona_info.id,
                         "designated_successors": designated_successors,
-                        "inactivity_threshold_days": 90,
+                        "inactivity_threshold_days": DEFAULT_INACTIVITY_DAYS,
                         "activated_maintainer": persona_info.id,
                         "event_alias": "MaintainerActivated"
                     }),
@@ -1170,7 +1208,7 @@ async fn post_rebuild_cache(State(state): State<Arc<AppState>>) -> Json<Value> {
 /// `GET /api/export/bundle`
 async fn get_export_bundle(State(state): State<Arc<AppState>>) -> Response {
     let events = state.events.read().await.clone();
-    let graph_state = fold_events_until(&events, None);
+    let (graph_state, _state_root) = state.latest_graph().await;
 
     match build_lineage_bundle(&graph_state, &events, "nova-family") {
         Ok(zip_bytes) => (
@@ -1204,7 +1242,7 @@ async fn get_export_bundle(State(state): State<Arc<AppState>>) -> Response {
 async fn post_export_verify(State(state): State<Arc<AppState>>, body: Bytes) -> Response {
     let zip_bytes: Vec<u8> = if body.is_empty() {
         let events = state.events.read().await.clone();
-        let graph_state = fold_events_until(&events, None);
+        let (graph_state, _state_root) = state.latest_graph().await;
         match build_lineage_bundle(&graph_state, &events, "nova-family") {
             Ok(b) => b,
             Err(e) => {
@@ -1355,14 +1393,14 @@ async fn post_succession_activate(
 async fn get_export_attribution_pack(State(state): State<Arc<AppState>>) -> Json<Value> {
     use sha2::{Digest, Sha256};
 
-    let events = state.events.read().await.clone();
-    let graph = fold_events_until(&events, None);
+    let (graph, state_root) = state.latest_graph().await;
+    let event_count = state.events.read().await.len();
     let novax_credit = compute_inherited_credit(&graph, "novax");
 
     let mut md = String::from("# ATTRIBUTION.md — Generated by Nosih\n\n");
     md.push_str("> Voluntary lineage and contributor recognition record. Does not alter or restrict the repository's SPDX open-source licence.\n\n");
-    md.push_str(&format!("- **State Root**: `{}`\n", graph.state_root()));
-    md.push_str(&format!("- **Total Indexed Events**: `{}`\n\n", events.len()));
+    md.push_str(&format!("- **State Root**: `{}`\n", state_root));
+    md.push_str(&format!("- **Total Indexed Events**: `{}`\n\n", event_count));
     md.push_str("## Inherited & Direct Credits (NovaX)\n\n| Contributor | Direct | Inherited | Source |\n| --- | --- | --- | --- |\n");
     for entry in &novax_credit.entries {
         md.push_str(&format!(
@@ -1380,7 +1418,7 @@ async fn get_export_attribution_pack(State(state): State<Arc<AppState>>) -> Json
 
     let lineage_json = json!({
         "schema": "nosih.lineage/1",
-        "state_root": graph.state_root(),
+        "state_root": state_root,
         "project_count": graph.nodes.values().filter(|n| matches!(n.node_type, NodeType::Project | NodeType::Fork | NodeType::Component | NodeType::Repository)).count(),
         "novax_credit": novax_credit,
         "licence_override": false
@@ -1470,7 +1508,7 @@ fn default_successor() -> String {
     "Dev B".to_string()
 }
 fn default_inactivity_days() -> u32 {
-    90
+    DEFAULT_INACTIVITY_DAYS
 }
 
 /// Validates a non-empty contributor attribution list: every contributor must have a non-empty
@@ -1492,7 +1530,7 @@ fn validate_contributors(contributors: &[ContributorInput]) -> Result<(), String
         }
         sum_bps = sum_bps.saturating_add(c.weight_bps as u32);
     }
-    if sum_bps != 10_000 {
+    if sum_bps != u32::from(BPS_DENOMINATOR) {
         return Err(format!(
             "Contributor weights must sum to exactly 10000 bps (100%), got {} bps ({:.2}%)",
             sum_bps,
@@ -1546,8 +1584,7 @@ async fn post_registry_project(
     }
 
     let pid = normalize_subject_id(&req.name);
-    let existing_events = state.events.read().await.clone();
-    let existing_graph = fold_events_until(&existing_events, None);
+    let (existing_graph, _state_root) = state.latest_graph().await;
     if existing_graph.nodes.contains_key(&pid) {
         return (
             StatusCode::CONFLICT,
@@ -1679,8 +1716,7 @@ async fn post_registry_project(
         .await;
     created_events.push(succ_ev);
 
-    let all_events = state.events.read().await.clone();
-    let root_hash = fold_events_until(&all_events, None).state_root();
+    let (_graph, root_hash) = state.latest_graph().await;
 
     let response_body = json!({
         "ok": true,
@@ -1753,7 +1789,7 @@ async fn post_registry_fork(
             .into_response();
     }
 
-    if req.revenue_share_bps > 10_000 {
+    if req.revenue_share_bps > BPS_DENOMINATOR {
         return (
             StatusCode::BAD_REQUEST,
             Json(json!({
@@ -1770,8 +1806,7 @@ async fn post_registry_fork(
 
     let fid = normalize_subject_id(&req.name);
     let parent_id = normalize_subject_id(&req.parent_id);
-    let existing_events = state.events.read().await.clone();
-    let existing_graph = fold_events_until(&existing_events, None);
+    let (existing_graph, _state_root) = state.latest_graph().await;
 
     if !existing_graph.nodes.contains_key(&parent_id) {
         return (
@@ -1890,8 +1925,7 @@ async fn post_registry_fork(
             .await
     };
 
-    let all_events = state.events.read().await.clone();
-    let root_hash = fold_events_until(&all_events, None).state_root();
+    let (_graph, root_hash) = state.latest_graph().await;
 
     let response_body = json!({
         "ok": true,
@@ -1920,8 +1954,6 @@ async fn post_registry_fork(
 #[derive(Debug, Deserialize)]
 struct TxVerifyRequest {
     tx_hash: String,
-    #[serde(default)]
-    rpc_url: Option<String>,
 }
 
 /// `POST /api/tx/verify` — verify an EVM transaction hash against the configured RPC
@@ -1929,21 +1961,14 @@ async fn post_tx_verify(
     State(state): State<Arc<AppState>>,
     Json(req): Json<TxVerifyRequest>,
 ) -> Response {
-    let rpc_url = req
+    let resolved_rpc = state
+        .config
+        .read()
+        .await
+        .blockchain
         .rpc_url
-        .filter(|s| !s.trim().is_empty())
-        .or_else(|| None);
-    let resolved_rpc = match rpc_url {
-        Some(url) => Some(url),
-        None => state
-            .config
-            .read()
-            .await
-            .blockchain
-            .rpc_url
-            .clone()
-            .filter(|s| !s.trim().is_empty()),
-    };
+        .clone()
+        .filter(|s| !s.trim().is_empty());
 
     let Some(rpc) = resolved_rpc else {
         return (
@@ -1951,7 +1976,7 @@ async fn post_tx_verify(
             Json(json!({
                 "ok": false,
                 "error": "NoRpcConfigured",
-                "message": "No EVM_RPC_URL is configured and no rpc_url was provided."
+                "message": "No EVM_RPC_URL is configured in .env."
             })),
         )
             .into_response();

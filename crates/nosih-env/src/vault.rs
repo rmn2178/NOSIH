@@ -90,7 +90,7 @@ pub fn save_encrypted_vault(
     };
 
     let serialized = serde_json::to_string_pretty(&envelope)?;
-    fs::write(path, serialized)?;
+    write_secret_file(path, serialized.as_bytes())?;
     Ok(())
 }
 
@@ -153,8 +153,30 @@ fn resolve_key_bytes(
     let mut random_seed = [0u8; 32];
     rand::thread_rng().fill_bytes(&mut random_seed);
     let encoded_seed = hex::encode(random_seed);
-    fs::write(&key_file, &encoded_seed)?;
+    write_secret_file(&key_file, encoded_seed.as_bytes())?;
     Ok(derive_sha256_key(encoded_seed.as_bytes()))
+}
+
+fn write_secret_file(path: &Path, contents: &[u8]) -> Result<(), std::io::Error> {
+    #[cfg(unix)]
+    {
+        use std::io::Write;
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(path)?;
+        file.write_all(contents)?;
+        fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
+    }
+    #[cfg(not(unix))]
+    {
+        fs::write(path, contents)?;
+    }
+    Ok(())
 }
 
 fn derive_sha256_key(material: &[u8]) -> [u8; 32] {
@@ -162,4 +184,34 @@ fn derive_sha256_key(material: &[u8]) -> [u8; 32] {
     let mut out = [0u8; 32];
     out.copy_from_slice(digest.as_slice());
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_save_and_load_encrypted_vault_roundtrip_and_wrong_key() {
+        let mut dir = std::env::temp_dir();
+        let mut suffix = [0u8; 8];
+        rand::thread_rng().fill_bytes(&mut suffix);
+        dir.push(format!("nosih_vault_test_{}", hex::encode(suffix)));
+        let vault_path = dir.join("env.vault.json");
+
+        let raw_env = "EVM_RPC_URL=http://127.0.0.1:8545\nNOSIH_DEMO_MODE=true\n";
+        save_encrypted_vault(&vault_path, raw_env, Some("correct-master-key"))
+            .expect("save_encrypted_vault should succeed");
+
+        let loaded = load_encrypted_vault(&vault_path, Some("correct-master-key"))
+            .expect("load_encrypted_vault should decrypt with correct key");
+        assert_eq!(loaded, raw_env);
+
+        let wrong = load_encrypted_vault(&vault_path, Some("wrong-master-key"));
+        assert!(
+            matches!(wrong, Err(VaultError::DecryptFailed)),
+            "expected DecryptFailed with wrong master key"
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

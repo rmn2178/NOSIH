@@ -35,11 +35,15 @@ pub struct SyncedLog {
     pub summary: String,
 }
 
-fn build_rpc_client() -> Result<Client, String> {
-    Client::builder()
-        .timeout(Duration::from_secs(10))
-        .build()
-        .map_err(|e| format!("Failed to initialize HTTP RPC client: {}", e))
+static HTTP_CLIENT: std::sync::OnceLock<Client> = std::sync::OnceLock::new();
+
+fn rpc_client() -> &'static Client {
+    HTTP_CLIENT.get_or_init(|| {
+        Client::builder()
+            .timeout(Duration::from_secs(10))
+            .build()
+            .unwrap_or_else(|_| Client::new())
+    })
 }
 
 fn parse_hex_u64(raw: &str) -> Option<u64> {
@@ -106,7 +110,7 @@ async fn rpc_call(client: &Client, rpc_url: &str, method: &str, params: Value) -
         .await
         .map_err(|e| format!("Invalid JSON response for '{}': {}", method, e))?;
 
-    if let Some(err) = payload.get("error") {
+    if let Some(err) = payload.get("error").filter(|e| !e.is_null()) {
         return Err(format!("RPC '{}' error: {}", method, err));
     }
 
@@ -133,9 +137,9 @@ pub async fn verify_tx_receipt(rpc_url: &str, tx_hash: &str) -> Result<TxReceipt
         ));
     }
 
-    let client = build_rpc_client()?;
-    let chain_id = fetch_chain_id(&client, rpc).await;
-    let receipt = rpc_call(&client, rpc, "eth_getTransactionReceipt", json!([hash])).await?;
+    let client = rpc_client();
+    let chain_id = fetch_chain_id(client, rpc).await;
+    let receipt = rpc_call(client, rpc, "eth_getTransactionReceipt", json!([hash])).await?;
 
     if receipt.is_null() {
         return Ok(TxReceiptInfo {
@@ -196,15 +200,15 @@ pub async fn sync_contract_logs(
         return Ok(Vec::new());
     }
 
-    let client = build_rpc_client()?;
-    let chain_id = fetch_chain_id(&client, rpc).await;
+    let client = rpc_client();
+    let chain_id = fetch_chain_id(client, rpc).await;
     let filter = json!({
         "fromBlock": format!("0x{:x}", from_block),
         "toBlock": "latest",
         "address": clean_addrs
     });
 
-    let result = rpc_call(&client, rpc, "eth_getLogs", json!([filter])).await?;
+    let result = rpc_call(client, rpc, "eth_getLogs", json!([filter])).await?;
     let Some(entries) = result.as_array() else {
         return Ok(Vec::new());
     };
@@ -245,9 +249,8 @@ pub async fn sync_contract_logs(
             .to_string();
         let topic0_preview = topics
             .first()
-            .map(|t| if t.len() > 14 { &t[..14] } else { t.as_str() })
-            .unwrap_or("none")
-            .to_string();
+            .map(|t| t.chars().take(14).collect::<String>())
+            .unwrap_or_else(|| "none".to_string());
 
         synced.push(SyncedLog {
             tx_hash: tx_hash.to_string(),
@@ -282,8 +285,65 @@ pub async fn advance_anvil_time(rpc_url: &str, seconds: i64) -> Result<bool, Str
         return Ok(false);
     }
 
-    let client = build_rpc_client()?;
-    let _ = rpc_call(&client, rpc_url.trim(), "evm_increaseTime", json!([seconds])).await?;
-    let _ = rpc_call(&client, rpc_url.trim(), "evm_mine", json!([])).await?;
+    let client = rpc_client();
+    let _ = rpc_call(client, rpc_url.trim(), "evm_increaseTime", json!([seconds])).await?;
+    let _ = rpc_call(client, rpc_url.trim(), "evm_mine", json!([])).await?;
     Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_is_valid_tx_hash() {
+        let valid_lower = format!("0x{}", "a1b2c3d4".repeat(8));
+        let valid_upper = format!("0X{}", "A1B2C3D4".repeat(8));
+        assert!(is_valid_tx_hash(&valid_lower));
+        assert!(is_valid_tx_hash(&valid_upper));
+        assert!(is_valid_tx_hash(&format!("  {}  ", valid_lower)));
+        assert!(!is_valid_tx_hash("0x1234"));
+        assert!(!is_valid_tx_hash(&"a".repeat(64)));
+        assert!(!is_valid_tx_hash(&format!("0x{}", "g".repeat(64))));
+    }
+
+    #[test]
+    fn test_parse_hex_u64() {
+        assert_eq!(parse_hex_u64("0x0"), Some(0));
+        assert_eq!(parse_hex_u64("0x1"), Some(1));
+        assert_eq!(parse_hex_u64("0X7a69"), Some(31337));
+        assert_eq!(parse_hex_u64("  0xff  "), Some(255));
+        assert_eq!(parse_hex_u64(""), None);
+        assert_eq!(parse_hex_u64("0x"), None);
+        assert_eq!(parse_hex_u64("0xzz"), None);
+    }
+
+    #[test]
+    fn test_is_localhost_rpc() {
+        assert!(is_localhost_rpc("http://localhost:8545"));
+        assert!(is_localhost_rpc("http://127.0.0.1:8545"));
+        assert!(is_localhost_rpc("http://[::1]:8545"));
+        assert!(is_localhost_rpc("  HTTPS://LOCALHOST:8545  "));
+        assert!(!is_localhost_rpc("https://rpc.sepolia.org"));
+        assert!(!is_localhost_rpc(""));
+    }
+
+    #[test]
+    fn test_build_explorer_url() {
+        let tx = "0x1234";
+        assert_eq!(
+            build_explorer_url(Some(1), tx),
+            Some("https://etherscan.io/tx/0x1234".to_string())
+        );
+        assert_eq!(
+            build_explorer_url(Some(11155111), tx),
+            Some("https://sepolia.etherscan.io/tx/0x1234".to_string())
+        );
+        assert_eq!(
+            build_explorer_url(Some(84532), tx),
+            Some("https://sepolia.basescan.org/tx/0x1234".to_string())
+        );
+        assert_eq!(build_explorer_url(Some(31337), tx), None);
+        assert_eq!(build_explorer_url(None, tx), None);
+    }
 }

@@ -170,6 +170,7 @@
         </div>
         <div class="viz-svg-wrap">
           <svg viewBox="0 0 ${W} ${H}" width="100%" height="228" role="img" aria-label="Sankey Revenue Flow">
+            <title>OpenFund Sankey Revenue and Attribution Flow for ${esc(projectLabel)}</title>
             ${svgBody}
           </svg>
         </div>
@@ -244,6 +245,7 @@
         </div>
         <div class="viz-svg-wrap">
           <svg viewBox="0 0 760 186" width="100%" height="186" role="img" aria-label="CodeTrace File-Origin Treemap">
+            <title>CodeTrace File-Origin Provenance Treemap for ${esc(target)} (${containmentPct}% weighted containment)</title>
             ${rects}
           </svg>
         </div>
@@ -298,6 +300,7 @@
         </div>
         <div class="viz-svg-wrap">
           <svg viewBox="0 0 760 128" width="100%" height="128" role="img" aria-label="Succession Gantt Timeline">
+            <title>Succession Countdown and Challenge-Window Gantt Timeline (Day ${elapsedDays} of ${thresholdDays}d threshold)</title>
             <!-- Phase 1: Active Heartbeat Window (0..90d) -->
             <rect x="${xStart}" y="42" width="${x90 - xStart}" height="24" rx="2"
                   fill="var(--steel)" fill-opacity="0.14" stroke="var(--steel)" stroke-width="1" />
@@ -395,6 +398,7 @@
         </div>
         <div class="viz-svg-wrap">
           <svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" role="img" aria-label="Bus-Factor Risk Matrix">
+            <title>Bus-Factor and Ecosystem Blast-Radius 2x2 Risk Matrix</title>
             <!-- Quadrant backgrounds -->
             <rect x="${midX}" y="${padT}" width="${plotW * 0.5}" height="${plotH * 0.5}" fill="var(--crimson)" fill-opacity="0.06" />
             <rect x="${padL}" y="${padT}" width="${plotW}" height="${plotH}" fill="none" stroke="var(--border)" stroke-width="1" />
@@ -497,6 +501,7 @@
         </div>
         <div class="viz-svg-wrap">
           <svg viewBox="0 0 760 218" width="100%" height="218" role="img" aria-label="Transaction Archaeology Flow">
+            <title>Transaction Archaeology Flow: Grants to Treasury, Contributors, and Critical Dependencies</title>
             <!-- Column 1: Grants -->
             <rect x="12" y="20" width="154" height="54" rx="3" fill="var(--sage)" fill-opacity="0.14" stroke="var(--sage)" stroke-width="1.2" />
             <text x="20" y="39" class="viz-title">Open Infra Foundation</text>

@@ -842,3 +842,120 @@ fn extract_metadata(p: &serde_json::Value) -> BTreeMap<String, serde_json::Value
     }
     map
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::types::{EventSource, TxStatus};
+    use serde_json::json;
+
+    fn make_event(
+        id: &str,
+        seq: u64,
+        timestamp: i64,
+        event_type: EventType,
+        subject_id: &str,
+        payload: serde_json::Value,
+    ) -> EventEnvelope {
+        EventEnvelope {
+            id: id.to_string(),
+            seq,
+            timestamp,
+            event_type,
+            source: EventSource::Simulated,
+            trust_level: TrustLevel::L3,
+            actor_id: "alice".to_string(),
+            subject_id: subject_id.to_string(),
+            tx_hash: None,
+            block_number: None,
+            chain_id: None,
+            contract_address: None,
+            tx_status: TxStatus::Simulated,
+            cid: None,
+            summary: format!("test event {}", id),
+            payload,
+        }
+    }
+
+    fn sample_events() -> Vec<EventEnvelope> {
+        vec![
+            make_event(
+                "evt-1",
+                1,
+                1_700_000_000,
+                EventType::ProjectRegistered,
+                "nova",
+                json!({ "name": "Nova" }),
+            ),
+            make_event(
+                "evt-2",
+                2,
+                1_700_000_100,
+                EventType::ContributorAdded,
+                "nova",
+                json!({
+                    "contributor_id": "alice",
+                    "contributor_name": "Alice",
+                    "weight_bps": 10000,
+                    "role": "Lead Maintainer"
+                }),
+            ),
+            make_event(
+                "evt-3",
+                3,
+                1_700_000_500,
+                EventType::ForkCreated,
+                "novax",
+                json!({
+                    "name": "NovaX",
+                    "parent_id": "nova",
+                    "traced_code_share": 0.9
+                }),
+            ),
+        ]
+    }
+
+    #[test]
+    fn test_fold_events_until_rewinds_and_excludes_later_events() {
+        let events = sample_events();
+        let early = fold_events_until(&events, Some(1_700_000_100));
+
+        assert_eq!(early.applied_events, 2);
+        assert_eq!(early.as_of_ts, Some(1_700_000_100));
+        assert!(early.nodes.contains_key("nova"));
+        assert!(early.nodes.contains_key("alice"));
+        assert!(!early.nodes.contains_key("novax"));
+        assert!(!early.edges.contains_key("edge:fork:novax:nova"));
+    }
+
+    #[test]
+    fn test_diff_states_reports_added_nodes_and_edges_between_timestamps() {
+        let events = sample_events();
+        let before = fold_events_until(&events, Some(1_700_000_100));
+        let after = fold_events_until(&events, Some(1_700_000_500));
+        let diff = diff_states(&before, &after);
+
+        assert_ne!(diff.before_root, diff.after_root);
+        assert_eq!(diff.added_nodes.len(), 1);
+        assert_eq!(diff.added_nodes[0].id, "novax");
+        assert!(diff.removed_nodes.is_empty());
+        assert_eq!(diff.added_edges.len(), 1);
+        assert_eq!(diff.added_edges[0].id, "edge:fork:novax:nova");
+        assert_eq!(diff.added_edges[0].edge_type, EdgeType::ForkedFrom);
+        assert!(diff.removed_edges.is_empty());
+    }
+
+    #[test]
+    fn test_state_root_is_deterministic_across_independent_folds() {
+        let events = sample_events();
+        let mut reversed = events.clone();
+        reversed.reverse();
+
+        let fold_a = fold_events_until(&events, None);
+        let fold_b = fold_events_until(&reversed, None);
+
+        assert_eq!(fold_a, fold_b);
+        assert_eq!(fold_a.state_root(), fold_b.state_root());
+        assert_eq!(fold_a.state_root().len(), 64);
+    }
+}

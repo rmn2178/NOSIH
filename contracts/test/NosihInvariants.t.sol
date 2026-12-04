@@ -26,7 +26,7 @@ interface Vm {
 }
 
 /// @title NosihInvariantsTest
-/// @notice Zero-dependency Foundry test suite verifying all 10 core Nosih protocol invariants.
+/// @notice Zero-dependency Foundry test suite verifying all 11 core Nosih protocol invariants.
 contract NosihInvariantsTest {
     Vm internal constant vm = Vm(address(uint160(uint256(keccak256("hevm cheat code")))));
 
@@ -511,6 +511,42 @@ contract NosihInvariantsTest {
         // Double-claim MUST revert with AlreadyClaimed
         vm.expectRevert(PayoutDistributor.AlreadyClaimed.selector);
         payoutDistributor.claim(recordId, 0, alice, aliceAmt, proofAlice);
+    }
+
+    // -------------------------------------------------------------------------
+    // Invariant 11: Unauthorized caller cannot settleToDistributor with arbitrary Merkle root
+    // -------------------------------------------------------------------------
+    function test_Invariant11_UnauthorizedSettleToDistributorReverts() public {
+        vm.prank(parentMaintainer);
+        agreementManager.propose(childId, parentId, 1_000, "ipfs://terms-10pct-auth");
+        vm.prank(childMaintainer);
+        agreementManager.accept(childId, parentId);
+
+        vm.prank(payer);
+        uint256 recordId = revenueVault.simulateDemoRevenue(childId, parentId, 100_000 ether);
+
+        bytes32 maliciousRoot = keccak256(abi.encodePacked(uint256(0), attacker, uint256(10_000 ether)));
+
+        // Unauthorized attacker MUST revert with UnauthorizedSettler
+        vm.prank(attacker);
+        vm.expectRevert(RevenueVault.UnauthorizedSettler.selector);
+        revenueVault.settleToDistributor(recordId, maliciousRoot);
+
+        // Payer (r.reporter) MUST also revert with UnauthorizedSettler (closes payer self-drain)
+        vm.prank(payer);
+        vm.expectRevert(RevenueVault.UnauthorizedSettler.selector);
+        revenueVault.settleToDistributor(recordId, maliciousRoot);
+
+        // Record remains Pending and authorized parentMaintainer can still settle legitimately
+        RevenueVault.RevenueRecord memory rec = revenueVault.getRecord(recordId);
+        _assertTrue(rec.status == RevenueVault.RecordStatus.Pending, "record should remain Pending");
+
+        bytes32 validRoot = keccak256(abi.encodePacked(uint256(0), parentMaintainer, uint256(10_000 ether)));
+        vm.prank(parentMaintainer);
+        revenueVault.settleToDistributor(recordId, validRoot);
+
+        rec = revenueVault.getRecord(recordId);
+        _assertTrue(rec.status == RevenueVault.RecordStatus.Settled, "record should be Settled");
     }
 
     // -------------------------------------------------------------------------

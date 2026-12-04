@@ -1,6 +1,7 @@
 //! Shared application state for the NOSIH Axum server.
 
 use chrono::Utc;
+use nosih_core::graph::{fold_events_until, GraphState};
 use nosih_core::seed::seed_nova_family;
 use nosih_core::types::EventEnvelope;
 use nosih_env::checker::SystemCheckReport;
@@ -83,13 +84,13 @@ pub fn resolve_demo_persona(name_or_id: &str) -> DemoPersona {
             id: "novax-operator".to_string(),
             name: "NovaX Operator".to_string(),
             role: "Funded Fork Operator (10% OpenFund Pledge)".to_string(),
-            address: "0x00000000000000000000000000000000000000X1".replace('X', "A"),
+            address: "0x90a1000000000000000000000000000000000004".to_string(),
         },
         "novay operator" | "novay" | "novay-op" => DemoPersona {
             id: "novay-operator".to_string(),
             name: "NovaY Operator".to_string(),
             role: "Independent Fork Operator (No Agreement)".to_string(),
-            address: "0x00000000000000000000000000000000000000B2".to_string(),
+            address: "0x90a2000000000000000000000000000000000005".to_string(),
         },
         "attacker" | "unauthorized" => DemoPersona {
             id: "attacker".to_string(),
@@ -118,6 +119,7 @@ pub struct AppState {
     pub signed_in: RwLock<bool>,
     pub idempotency_cache: RwLock<HashMap<String, serde_json::Value>>,
     pub last_synced_block: RwLock<u64>,
+    pub cached_latest_graph: RwLock<Option<(usize, GraphState, String)>>,
 }
 
 impl AppState {
@@ -133,6 +135,7 @@ impl AppState {
             signed_in: RwLock::new(false),
             idempotency_cache: RwLock::new(HashMap::new()),
             last_synced_block: RwLock::new(0),
+            cached_latest_graph: RwLock::new(None),
         })
     }
 
@@ -168,12 +171,35 @@ impl AppState {
         base.saturating_add(offset)
     }
 
+    /// Return the materialized latest `(GraphState, state_root)` in O(1) when the event log
+    /// length matches the cached fold; otherwise fold once and cache the result.
+    pub async fn latest_graph(&self) -> (GraphState, String) {
+        let event_len = self.events.read().await.len();
+        {
+            let cache = self.cached_latest_graph.read().await;
+            if let Some((cached_len, ref graph, ref root)) = *cache {
+                if cached_len == event_len {
+                    return (graph.clone(), root.clone());
+                }
+            }
+        }
+
+        let events = self.events.read().await.clone();
+        let len = events.len();
+        let graph = fold_events_until(&events, None);
+        let root = graph.state_root();
+        *self.cached_latest_graph.write().await = Some((len, graph.clone(), root.clone()));
+        (graph, root)
+    }
+
     /// Append a new event to the in-memory append-only log, assigning the next monotonic `seq`.
     pub async fn append_event(&self, mut event: EventEnvelope) -> EventEnvelope {
         let mut events = self.events.write().await;
         let next_seq = events.iter().map(|e| e.seq).max().unwrap_or(0) + 1;
         event.seq = next_seq;
         events.push(event.clone());
+        drop(events);
+        *self.cached_latest_graph.write().await = None;
         event
     }
 }

@@ -305,6 +305,7 @@
     ['DisputeWindowActive()', 'DisputeWindowActive: 7-day dispute window has not yet elapsed.'],
     ['DisputeWindowClosed()', 'DisputeWindowClosed: 7-day dispute window has already closed.'],
     ['Unauthorized()', 'Unauthorized: Caller is not authorized for this revenue record.'],
+    ['UnauthorizedSettler()', 'UnauthorizedSettler: Only the parent maintainer, revenue reporter, or deployer may settle to PayoutDistributor.'],
     ['TransferFailed()', 'TransferFailed: ERC-20 token transfer or transferFrom failed.'],
     ['DistributionAlreadyExists()', 'DistributionAlreadyExists: Merkle distribution ID already loaded.'],
     ['DistributionNotFound()', 'DistributionNotFound: Merkle distribution ID not found.'],

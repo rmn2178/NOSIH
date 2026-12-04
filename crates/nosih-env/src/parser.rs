@@ -236,3 +236,73 @@ fn parse_unquoted_pem(
     });
     (out, idx)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_utf8_bom_stripping() {
+        let raw = "\u{feff}EVM_RPC_URL=http://127.0.0.1:8545\nAPP_PORT=7878\n";
+        let parsed = parse_env_blob(raw);
+
+        assert!(parsed.diagnostics.is_empty());
+        assert_eq!(
+            parsed.entries.get("EVM_RPC_URL").map(String::as_str),
+            Some("http://127.0.0.1:8545")
+        );
+        assert_eq!(
+            parsed.entries.get("APP_PORT").map(String::as_str),
+            Some("7878")
+        );
+    }
+
+    #[test]
+    fn test_multiline_pem_key_parsing() {
+        let raw = "SIGNING_KEY=-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQE\nSECONDLINEBASE64DATA==\n-----END PRIVATE KEY-----\nAFTER_KEY=ok\n";
+        let parsed = parse_env_blob(raw);
+
+        assert!(parsed.diagnostics.is_empty());
+        let expected_pem = "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQE\nSECONDLINEBASE64DATA==\n-----END PRIVATE KEY-----";
+        assert_eq!(
+            parsed.entries.get("SIGNING_KEY").map(String::as_str),
+            Some(expected_pem)
+        );
+        assert_eq!(
+            parsed.entries.get("AFTER_KEY").map(String::as_str),
+            Some("ok")
+        );
+    }
+
+    #[test]
+    fn test_empty_value_with_inline_comment() {
+        let raw = "OPTIONAL_TOKEN= # intentionally left blank\nNEXT_KEY=value # trailing comment\n";
+        let parsed = parse_env_blob(raw);
+
+        assert!(parsed.diagnostics.is_empty());
+        assert_eq!(
+            parsed.entries.get("OPTIONAL_TOKEN").map(String::as_str),
+            Some("")
+        );
+        assert_eq!(
+            parsed.entries.get("NEXT_KEY").map(String::as_str),
+            Some("value")
+        );
+    }
+
+    #[test]
+    fn test_duplicate_key_warning() {
+        let raw = "APP_PORT=7878\nAPP_PORT=8787\n";
+        let parsed = parse_env_blob(raw);
+
+        assert_eq!(
+            parsed.entries.get("APP_PORT").map(String::as_str),
+            Some("8787")
+        );
+        assert_eq!(parsed.key_order, vec!["APP_PORT".to_string()]);
+        assert_eq!(parsed.diagnostics.len(), 1);
+        assert_eq!(parsed.diagnostics[0].line, 2);
+        assert_eq!(parsed.diagnostics[0].severity, ParseSeverity::Warning);
+        assert!(parsed.diagnostics[0].message.contains("Duplicate key"));
+    }
+}

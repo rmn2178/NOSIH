@@ -7,6 +7,8 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
+  <a href="#main-workspace" class="skip-link">Skip to main workspace</a>
+  <div id="sr-announcer" class="sr-only" aria-live="polite" aria-atomic="true"></div>
   <!-- =====================================================================
        3-STEP ONBOARDING & LAUNCH GATE OVERLAY
        Accessible on first launch and anytime via Top Bar "Config & Checks"
@@ -247,7 +249,7 @@
     <div class="cmdk-modal">
       <div class="cmdk-input-row">
         <span class="mono muted">/</span>
-        <input type="text" id="cmdk-input" placeholder="Search nodes, forks, contributors, CIDs, events, or views..." autocomplete="off" />
+        <input type="text" id="cmdk-input" aria-label="Search projects, events, or hashes" placeholder="Search nodes, forks, contributors, CIDs, events, or views..." autocomplete="off" />
         <kbd class="kbd">ESC</kbd>
       </div>
       <div id="cmdk-results" class="cmdk-results"></div>
@@ -303,9 +305,9 @@
           <span id="wallet-pill-text" class="mono">Simulation Mode</span>
         </button>
 
-        <div class="segmented segmented-compact" id="projection-switcher" aria-label="Projection Mode">
-          <button type="button" class="seg-btn active" data-proj="2d">2D</button>
-          <button type="button" class="seg-btn" data-proj="3d">3D</button>
+        <div class="segmented segmented-compact" id="projection-switcher" role="group" aria-label="Graph projection mode">
+          <button type="button" class="seg-btn active" data-proj="2d" aria-pressed="true">2D</button>
+          <button type="button" class="seg-btn" data-proj="3d" aria-pressed="false">3D</button>
         </div>
 
         <button type="button" id="btn-theme-toggle" class="btn btn-ghost btn-sm" title="Toggle Slate Graphite / Archival Paper">
@@ -353,7 +355,7 @@
       <!-- ZONE 2: LEFT RAIL NAVIGATION -->
       <aside class="left-rail" aria-label="Workspace Navigation">
         <div class="rail-section-label">INSTRUMENTS</div>
-        <nav class="rail-nav" id="left-rail-nav">
+        <nav class="rail-nav" id="left-rail-nav" aria-label="Primary navigation">
           <button type="button" class="rail-item active" data-view="universe">
             <span class="rail-code mono">01</span>
             <span class="rail-label">Project Universe</span>
@@ -363,32 +365,32 @@
             <span class="rail-label">Registry &amp; Forks</span>
           </button>
           <button type="button" class="rail-item" data-view="codetrace">
-            <span class="rail-code mono">02</span>
+            <span class="rail-code mono">03</span>
             <span class="rail-label">CodeTrace Scanner</span>
           </button>
           <button type="button" class="rail-item" data-view="openfund">
-            <span class="rail-code mono">03</span>
+            <span class="rail-code mono">04</span>
             <span class="rail-label">OpenFund Simulator</span>
           </button>
           <button type="button" class="rail-item" data-view="succession">
-            <span class="rail-code mono">04</span>
+            <span class="rail-code mono">05</span>
             <span class="rail-label">Succession Control</span>
           </button>
           <button type="button" class="rail-item" data-view="risk">
-            <span class="rail-code mono">05</span>
+            <span class="rail-code mono">06</span>
             <span class="rail-label">Risk Radar</span>
             <span class="rail-badge mono" id="risk-count-badge">3</span>
           </button>
           <button type="button" class="rail-item" data-view="archaeology">
-            <span class="rail-code mono">06</span>
+            <span class="rail-code mono">07</span>
             <span class="rail-label">Grant Archaeology</span>
           </button>
           <button type="button" class="rail-item" data-view="export">
-            <span class="rail-code mono">07</span>
+            <span class="rail-code mono">08</span>
             <span class="rail-label">Export Center</span>
           </button>
           <button type="button" class="rail-item" data-view="config">
-            <span class="rail-code mono">07</span>
+            <span class="rail-code mono">09</span>
             <span class="rail-label">Config &amp; .env</span>
           </button>
         </nav>
@@ -415,7 +417,7 @@
       </aside>
 
       <!-- ZONE 3: CENTER STAGE (GRAPH CANVAS + DEDICATED VIEWS) -->
-      <main class="center-stage">
+      <main id="main-workspace" class="center-stage" role="main">
         <!-- VIEW 1: PROJECT UNIVERSE GRAPH -->
         <section id="view-universe" class="stage-view active">
           <div class="canvas-toolbar">
@@ -434,7 +436,7 @@
           </div>
 
           <div class="graph-canvas-wrap" id="graph-canvas-wrap">
-            <canvas id="nosih-graph-canvas"></canvas>
+            <canvas id="nosih-graph-canvas" tabindex="0" aria-label="Interactive Project Lineage Graph Canvas"></canvas>
             <!-- Hover Mini-Card -->
             <div id="graph-hover-card" class="hover-card hidden" role="tooltip"></div>
             <!-- 3D Orbital Hint -->
@@ -554,7 +556,7 @@
 
           <div class="card">
             <div class="input-action-bar">
-              <input type="text" id="ct-repo-input" class="mono" value="https://github.com/novaw-labs/novaw-engine" placeholder="https://github.com/org/repo" />
+              <input type="text" id="ct-repo-input" class="mono" aria-label="Target repository URL for CodeTrace scan" value="https://github.com/novaw-labs/novaw-engine" placeholder="https://github.com/org/repo" />
               <button type="button" id="btn-ct-scan" class="btn btn-primary">Run CodeTrace Scan</button>
             </div>
           </div>
@@ -867,15 +869,15 @@
         </div>
 
         <nav class="inspector-tabs" id="inspector-tabs" role="tablist" aria-label="Inspector Sections">
-          <button type="button" class="insp-tab active" data-tab="overview">Overview</button>
-          <button type="button" class="insp-tab" data-tab="relationships">Relationships</button>
-          <button type="button" class="insp-tab" data-tab="log">Log</button>
-          <button type="button" class="insp-tab" data-tab="documents">Documents</button>
-          <button type="button" class="insp-tab" data-tab="verification">Verification</button>
-          <button type="button" class="insp-tab" data-tab="evidence">Code Evidence</button>
-          <button type="button" class="insp-tab" data-tab="money">Money</button>
-          <button type="button" class="insp-tab" data-tab="governance">Governance</button>
-          <button type="button" class="insp-tab" data-tab="export">Export</button>
+          <button type="button" class="insp-tab active" data-tab="overview" role="tab" aria-selected="true">Overview</button>
+          <button type="button" class="insp-tab" data-tab="relationships" role="tab" aria-selected="false">Relationships</button>
+          <button type="button" class="insp-tab" data-tab="log" role="tab" aria-selected="false">Log</button>
+          <button type="button" class="insp-tab" data-tab="documents" role="tab" aria-selected="false">Documents</button>
+          <button type="button" class="insp-tab" data-tab="verification" role="tab" aria-selected="false">Verification</button>
+          <button type="button" class="insp-tab" data-tab="evidence" role="tab" aria-selected="false">Code Evidence</button>
+          <button type="button" class="insp-tab" data-tab="money" role="tab" aria-selected="false">Money</button>
+          <button type="button" class="insp-tab" data-tab="governance" role="tab" aria-selected="false">Governance</button>
+          <button type="button" class="insp-tab" data-tab="export" role="tab" aria-selected="false">Export</button>
         </nav>
 
         <div class="inspector-body" id="inspector-body">

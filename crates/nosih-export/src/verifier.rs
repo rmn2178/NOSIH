@@ -245,3 +245,90 @@ pub fn verify_bundle_bytes(zip_bytes: &[u8]) -> VerificationReport {
         errors,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::bundler::build_lineage_bundle;
+    use nosih_core::graph::fold_events_until;
+    use nosih_core::seed::seed_nova_family;
+    use std::io::Write;
+    use zip::write::SimpleFileOptions;
+    use zip::{CompressionMethod, ZipWriter};
+
+    fn rebuild_zip_without_or_tampered(
+        original_zip: &[u8],
+        omit_path: Option<&str>,
+        tamper_path: Option<(&str, &[u8])>,
+    ) -> Vec<u8> {
+        let mut reader = ZipArchive::new(Cursor::new(original_zip)).expect("valid source zip");
+        let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
+        let opts = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+
+        for i in 0..reader.len() {
+            let mut file = reader.by_index(i).expect("zip entry");
+            let name = file.name().to_string();
+            if file.is_dir() || omit_path == Some(name.as_str()) {
+                continue;
+            }
+            let mut contents = Vec::new();
+            file.read_to_end(&mut contents).expect("read zip entry");
+            if let Some((target, replacement)) = tamper_path {
+                if name == target {
+                    contents = replacement.to_vec();
+                }
+            }
+            writer.start_file(&name, opts).expect("start zip entry");
+            writer.write_all(&contents).expect("write zip entry");
+        }
+
+        writer.finish().expect("finish zip").into_inner()
+    }
+
+    #[test]
+    fn test_lineage_bundle_roundtrip_tamper_and_missing_manifest() {
+        let events = seed_nova_family();
+        let state = fold_events_until(&events, None);
+        let bundle = build_lineage_bundle(&state, &events, "nova-family")
+            .expect("build_lineage_bundle should succeed");
+
+        // 1. Valid bundle passes all checks
+        let valid_report = verify_bundle_bytes(&bundle);
+        assert!(
+            valid_report.valid,
+            "valid bundle failed: {:?}",
+            valid_report.errors
+        );
+        assert!(valid_report.bundle_root_valid);
+        assert!(valid_report.event_chain_valid);
+        assert_eq!(valid_report.event_count_verified, events.len());
+        assert!(valid_report.errors.is_empty());
+
+        // 2. Tampered file fails SHA-256 check
+        let tampered_zip = rebuild_zip_without_or_tampered(
+            &bundle,
+            None,
+            Some(("graph/graph.json", b"{\"tampered\":true}")),
+        );
+        let tampered_report = verify_bundle_bytes(&tampered_zip);
+        assert!(!tampered_report.valid);
+        assert!(tampered_report
+            .file_results
+            .iter()
+            .any(|f| f.path == "graph/graph.json" && !f.valid));
+        assert!(tampered_report
+            .errors
+            .iter()
+            .any(|e| e.contains("SHA-256 mismatch") && e.contains("graph/graph.json")));
+
+        // 3. Missing manifest.json fails cleanly
+        let no_manifest_zip =
+            rebuild_zip_without_or_tampered(&bundle, Some("manifest.json"), None);
+        let no_manifest_report = verify_bundle_bytes(&no_manifest_zip);
+        assert!(!no_manifest_report.valid);
+        assert!(no_manifest_report
+            .errors
+            .iter()
+            .any(|e| e.contains("Missing required manifest.json")));
+    }
+}

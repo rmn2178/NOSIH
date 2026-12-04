@@ -41,8 +41,8 @@ NOSIH_PORT=7878`;
     Alice: { name: 'Alice', role: 'Founder · NovaCore Lead', address: '0xA11ce00000000000000000000000000000000001' },
     'Dev A': { name: 'Dev A', role: 'Core Contributor · Successor (30%)', address: '0xDeva000000000000000000000000000000000002' },
     'Dev B': { name: 'Dev B', role: 'Core Contributor (20%)', address: '0xDevb000000000000000000000000000000000003' },
-    'NovaX Operator': { name: 'NovaX Operator', role: 'Commercial Fork Operator (10%)', address: '0x90aX000000000000000000000000000000000004' },
-    'NovaY Operator': { name: 'NovaY Operator', role: 'Independent Fork Operator', address: '0x90aY000000000000000000000000000000000005' },
+    'NovaX Operator': { name: 'NovaX Operator', role: 'Commercial Fork Operator (10%)', address: '0x90a1000000000000000000000000000000000004' },
+    'NovaY Operator': { name: 'NovaY Operator', role: 'Independent Fork Operator', address: '0x90a2000000000000000000000000000000000005' },
     Attacker: { name: 'Attacker', role: 'Unauthorized Security Test Actor', address: '0xBad0000000000000000000000000000000000009' }
   };
 
@@ -424,10 +424,20 @@ NOSIH_PORT=7878`;
     return `${code} ${msg}`;
   }
 
+  function announceSR(msg) {
+    const el = document.getElementById('sr-announcer');
+    if (!el || !msg) return;
+    el.textContent = '';
+    setTimeout(() => {
+      el.textContent = String(msg);
+    }, 20);
+  }
+
   function renderCrimsonBanner(container, message) {
     if (!container) return;
     container.classList.remove('hidden');
-    container.innerHTML = `<div class="status-banner-crimson mono"><strong>ERROR:</strong> ${esc(message)}</div>`;
+    container.innerHTML = `<div class="status-banner-crimson mono" role="alert"><strong>ERROR:</strong> ${esc(message)}</div>`;
+    announceSR(`Error: ${message}`);
   }
 
   async function apiRequest(url, options = {}) {
@@ -475,7 +485,12 @@ NOSIH_PORT=7878`;
   // -----------------------------------------------------------------------
   // 3-STEP ONBOARDING & CONFIG OVERLAY
   // -----------------------------------------------------------------------
+  let onboardingTriggerEl = null;
+
   function openOnboarding(step = 1) {
+    if (document.activeElement && document.activeElement !== document.body) {
+      onboardingTriggerEl = document.activeElement;
+    }
     $('#onboarding-overlay').classList.remove('hidden');
     if (state.signedIn) {
       $('#onboarding-close-btn').classList.remove('hidden');
@@ -484,8 +499,19 @@ NOSIH_PORT=7878`;
     detectWalletProvider();
   }
 
-  function closeOnboarding() {
-    $('#onboarding-overlay').classList.add('hidden');
+  function closeOnboarding(restoreFocus = true) {
+    const overlay = $('#onboarding-overlay');
+    const wasOpen = overlay && !overlay.classList.contains('hidden');
+    if (overlay) overlay.classList.add('hidden');
+    if (wasOpen && restoreFocus) {
+      const target = onboardingTriggerEl && typeof onboardingTriggerEl.focus === 'function' && document.contains(onboardingTriggerEl)
+        ? onboardingTriggerEl
+        : $('#btn-config-pill');
+      onboardingTriggerEl = null;
+      if (target && typeof target.focus === 'function') target.focus();
+    } else {
+      onboardingTriggerEl = null;
+    }
   }
 
   function setOnboardingStep(stepNum) {
@@ -597,6 +623,8 @@ NOSIH_PORT=7878`;
       const warnBox = $('#env-warnings-box');
       if (warnBox) {
         warnBox.className = 'notice notice-crimson';
+        warnBox.setAttribute('role', 'alert');
+        announceSR(`Environment save failed: ${errMsg}`);
         warnBox.innerHTML = `<strong>Backend Validation Error:</strong> ${esc(errMsg)}`;
       }
       return;
@@ -675,7 +703,8 @@ NOSIH_PORT=7878`;
       }));
     } else if (res.live && !res.ok) {
       const errMsg = formatApiError(res.status, res.data, 'System checks endpoint failed');
-      $('#checks-summary-bar').innerHTML = `<span style="color:var(--crimson);"><strong>Check Failed:</strong> ${esc(errMsg)}</span>`;
+      $('#checks-summary-bar').innerHTML = `<span role="alert" style="color:var(--crimson);"><strong>Check Failed:</strong> ${esc(errMsg)}</span>`;
+      announceSR(`System checks failed: ${errMsg}`);
       btn.disabled = false;
       btn.textContent = 'Run Live Checks';
       return;
@@ -693,6 +722,9 @@ NOSIH_PORT=7878`;
 
     state.checksResult = probes;
     renderChecksTable(probes);
+    const srPass = probes.filter((p) => p.status === 'PASS').length;
+    const srFail = probes.filter((p) => p.status === 'FAIL').length;
+    announceSR(`System checks complete: ${srPass} passed, ${srFail} failed out of ${probes.length} probes.`);
     btn.disabled = false;
     btn.textContent = 'Run Live Checks';
   }
@@ -760,6 +792,8 @@ NOSIH_PORT=7878`;
     } catch (err) {
       fb.classList.remove('notice-sage');
       fb.classList.add('notice-crimson');
+      fb.setAttribute('role', 'alert');
+      announceSR('Sign-in error occurred.');
       fb.textContent = `Wallet sign-in cancelled or failed: ${err.message || err}`;
     }
   }
@@ -787,6 +821,8 @@ NOSIH_PORT=7878`;
     if (authRes.live && !authRes.ok) {
       fb.classList.remove('notice-sage');
       fb.classList.add('notice-crimson');
+      fb.setAttribute('role', 'alert');
+      announceSR('Sign-in error occurred.');
       fb.textContent = `Sign-in rejected: ${formatApiError(authRes.status, authRes.data, 'Unauthorized')}`;
       return;
     }
@@ -843,7 +879,11 @@ NOSIH_PORT=7878`;
 
   function setProjection(proj) {
     state.projection = proj;
-    $$('#projection-switcher .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.proj === proj));
+    $$('#projection-switcher .seg-btn').forEach((b) => {
+      const active = b.dataset.proj === proj;
+      b.classList.toggle('active', active);
+      b.setAttribute('aria-pressed', active ? 'true' : 'false');
+    });
     $('#orbital-hint').classList.toggle('hidden', proj !== '3d');
     if (graph) graph.setProjection(proj);
   }
@@ -1406,6 +1446,7 @@ NOSIH_PORT=7878`;
       </div>
       ${evidenceCardHtml}
     `;
+    announceSR(`CodeTrace scan complete for ${data.repo_url || repoUrl}: ${tier}, ${pct}% weighted containment.`);
   }
 
   // -----------------------------------------------------------------------
@@ -1537,7 +1578,7 @@ NOSIH_PORT=7878`;
 
     if (data.reverted || data.error === 'NoAcceptedAgreement') {
       out.innerHTML = `
-        <div class="notice notice-crimson">
+        <div class="notice notice-crimson" role="alert">
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
             <strong class="mono">REVERT: ${esc(data.error || 'NoAcceptedAgreement')}()</strong>
             <span class="chip chip-crimson mono">GUARD ENFORCED</span>
@@ -1546,6 +1587,7 @@ NOSIH_PORT=7878`;
           <div class="mono muted" style="font-size:11.5px;">Contract: ${esc(data.contract || 'RevenueVault')} &middot; Selector: ${esc(data.selector || noAgrSelector)}</div>
         </div>
       `;
+      announceSR(`OpenFund simulation reverted: ${data.error || 'NoAcceptedAgreement'} for ${forkMeta.name}.`);
       return;
     }
 
@@ -1621,6 +1663,7 @@ NOSIH_PORT=7878`;
         </div>
       </div>
     `;
+    announceSR(`OpenFund waterfall simulated for ${data.project}: ${formatINR(data.openfund_pool_inr)} allocated across ${splits.length} contributors.`);
   }
 
   // -----------------------------------------------------------------------
@@ -1764,6 +1807,7 @@ NOSIH_PORT=7878`;
       pushLedgerEvent(`Succession Activated → ${s.successor} Now Lead`, s.successor, 'SIMULATED', 'sage', ['vault:succession', 'proj:novacore', 'contrib:deva'], { contract_address: succAddr, tx_status: 'simulated' });
     }
     syncAllArchivalVisualizations();
+    announceSR(`Succession action ${action} processed. Current lead: ${s.currentLead}.`);
   }
 
   // -----------------------------------------------------------------------
@@ -1931,7 +1975,12 @@ NOSIH_PORT=7878`;
   // -----------------------------------------------------------------------
   // CMD+K SEARCH PALETTE
   // -----------------------------------------------------------------------
+  let cmdkTriggerEl = null;
+
   function openCmdK() {
+    if (document.activeElement && document.activeElement !== document.body) {
+      cmdkTriggerEl = document.activeElement;
+    }
     $('#cmdk-overlay').classList.remove('hidden');
     const inp = $('#cmdk-input');
     inp.value = '';
@@ -1939,8 +1988,19 @@ NOSIH_PORT=7878`;
     setTimeout(() => inp.focus(), 10);
   }
 
-  function closeCmdK() {
-    $('#cmdk-overlay').classList.add('hidden');
+  function closeCmdK(restoreFocus = true) {
+    const overlay = $('#cmdk-overlay');
+    const wasOpen = overlay && !overlay.classList.contains('hidden');
+    if (overlay) overlay.classList.add('hidden');
+    if (wasOpen && restoreFocus) {
+      const target = cmdkTriggerEl && typeof cmdkTriggerEl.focus === 'function' && document.contains(cmdkTriggerEl)
+        ? cmdkTriggerEl
+        : $('#btn-open-cmdk');
+      cmdkTriggerEl = null;
+      if (target && typeof target.focus === 'function') target.focus();
+    } else {
+      cmdkTriggerEl = null;
+    }
   }
 
   function renderCmdKResults(query) {
@@ -2098,6 +2158,31 @@ NOSIH_PORT=7878`;
       btn.addEventListener('click', () => switchView(btn.dataset.view));
     });
 
+    // Graph Canvas Keyboard Navigation (ArrowLeft / ArrowRight cycle nodes, Enter opens Inspector)
+    canvas.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft' && e.key !== 'Enter') return;
+      const visibleNodes = state.universe.nodes.filter((n) => (n.createdAt ?? 0) <= state.timeIndex);
+      const nodes = visibleNodes.length ? visibleNodes : state.universe.nodes;
+      if (!nodes.length) return;
+      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+        e.preventDefault();
+        const curId = state.selectedEntity && state.selectedEntity.kind === 'node' ? state.selectedEntity.id : null;
+        const curIdx = nodes.findIndex((n) => n.id === curId);
+        const delta = e.key === 'ArrowRight' ? 1 : -1;
+        const nextIdx = curIdx === -1 ? 0 : (curIdx + delta + nodes.length) % nodes.length;
+        const nextNode = nodes[nextIdx];
+        selectEntity({ kind: 'node', id: nextNode.id });
+        announceSR(`Selected graph node ${nextNode.label} (${nextNode.typeLabel || nextNode.kind}). Press Enter to inspect.`);
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        renderInspector();
+        const activeTab = $('#inspector-tabs .insp-tab.active') || $('#inspector-tabs .insp-tab');
+        if (activeTab) activeTab.focus();
+        const cur = getSelectedObject();
+        announceSR(`Opened inspector for ${(cur && cur.obj && cur.obj.label) || 'selected node'}.`);
+      }
+    });
+
     // Graph Canvas Controls
     $('#btn-zoom-in').addEventListener('click', () => graph.zoomBy(1.18));
     $('#btn-zoom-out').addEventListener('click', () => graph.zoomBy(0.84));
@@ -2118,7 +2203,11 @@ NOSIH_PORT=7878`;
     $$('#inspector-tabs .insp-tab').forEach((tab) => {
       tab.addEventListener('click', () => {
         state.activeInspectorTab = tab.dataset.tab;
-        $$('#inspector-tabs .insp-tab').forEach((t) => t.classList.toggle('active', t === tab));
+        $$('#inspector-tabs .insp-tab').forEach((t) => {
+          const isSelected = t === tab;
+          t.classList.toggle('active', isSelected);
+          t.setAttribute('aria-selected', isSelected ? 'true' : 'false');
+        });
         renderInspector();
       });
     });
@@ -2157,7 +2246,13 @@ NOSIH_PORT=7878`;
         e.preventDefault();
         openCmdK();
       } else if (e.key === 'Escape') {
-        closeCmdK();
+        if (!$('#cmdk-overlay').classList.contains('hidden')) {
+          e.preventDefault();
+          closeCmdK(true);
+        } else if (!$('#onboarding-overlay').classList.contains('hidden')) {
+          e.preventDefault();
+          closeOnboarding(true);
+        }
       }
     });
 
@@ -2300,6 +2395,7 @@ NOSIH_PORT=7878`;
       judgeBar.classList.toggle('hidden', state.executionMode !== 'simulation');
     }
     refreshWalletPill();
+    announceSR(`Execution mode switched to ${state.executionMode === 'live' ? 'Live On-Chain' : 'Judge Simulation'}.`);
   }
 
   $$('#mode-switcher .seg-btn').forEach((btn) => {
@@ -2336,6 +2432,8 @@ NOSIH_PORT=7878`;
     const div = document.createElement('div');
     const isOk = Boolean(res && res.ok);
     div.className = isOk ? 'notice notice-sage' : 'notice notice-crimson';
+    if (!isOk) div.setAttribute('role', 'alert');
+    announceSR(`${label || res.method || 'On-Chain Call'} ${isOk ? 'verified on-chain' : 'reverted or failed'}.`);
     div.style.marginBottom = '10px';
     const badge = isOk ? 'VERIFIED ON-CHAIN' : (res.status || 'reverted').toUpperCase();
     div.innerHTML = `
@@ -2922,6 +3020,7 @@ Projects covered: ${esc((data && data.project_count) || 5)} · SPDX licences unt
       });
       state.judgeDemo.completedStages.add(1);
       if (statusEl) statusEl.textContent = 'Stage 1/5 · Project A Registered';
+      announceSR('Judge Demo Stage 1 complete: Project A registered.');
     } else if (n === 2) {
       if (statusEl) statusEl.textContent = 'Stage 2/5 · Forking B (20%) & C (Indep.)...';
       closeOnboarding();
@@ -2939,6 +3038,7 @@ Projects covered: ${esc((data && data.project_count) || 5)} · SPDX licences unt
       selectEntity({ kind: 'node', id: 'fork:fork-b' });
       state.judgeDemo.completedStages.add(2);
       if (statusEl) statusEl.textContent = 'Stage 2/5 · Fork B & C Linked';
+      announceSR('Judge Demo Stage 2 complete: Fork B and Fork C linked.');
     } else if (n === 3) {
       if (statusEl) statusEl.textContent = 'Stage 3/5 · Simulating ₹10L Waterfall...';
       closeOnboarding();
@@ -2953,6 +3053,7 @@ Projects covered: ${esc((data && data.project_count) || 5)} · SPDX licences unt
       await handleOpenFundSimulate();
       state.judgeDemo.completedStages.add(3);
       if (statusEl) statusEl.textContent = 'Stage 3/5 · ₹10L Waterfall Complete';
+      announceSR('Judge Demo Stage 3 complete: 10 lakh rupee revenue waterfall simulated.');
     } else if (n === 4) {
       if (statusEl) statusEl.textContent = 'Stage 4/5 · Inactivity → Revert → Successor...';
       closeOnboarding();
@@ -2964,6 +3065,7 @@ Projects covered: ${esc((data && data.project_count) || 5)} · SPDX licences unt
       syncAllArchivalVisualizations();
       state.judgeDemo.completedStages.add(4);
       if (statusEl) statusEl.textContent = 'Stage 4/5 · Successor Handoff Verified';
+      announceSR('Judge Demo Stage 4 complete: Attacker claim reverted and successor handoff verified.');
     } else if (n === 5) {
       if (statusEl) statusEl.textContent = 'Stage 5/5 · Time Machine & Bundle Verify...';
       closeOnboarding();
@@ -2978,6 +3080,7 @@ Projects covered: ${esc((data && data.project_count) || 5)} · SPDX licences unt
         await handleVerifyBundle();
         state.judgeDemo.completedStages.add(5);
         if (statusEl) statusEl.textContent = 'Stage 5/5 · Full PS-BLK-02 Story Complete';
+        announceSR('Judge Demo Stage 5 complete: Time Machine rewound and bundle verified.');
         updateJudgeBarUI();
       }, 650);
       return;

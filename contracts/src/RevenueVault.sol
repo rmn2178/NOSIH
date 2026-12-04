@@ -101,6 +101,7 @@ contract RevenueVault is ReentrancyGuard {
     error DisputeWindowActive();
     error DisputeWindowClosed();
     error Unauthorized();
+    error UnauthorizedSettler();
     error ApproveFailed();
     error TransferFailed();
 
@@ -217,6 +218,12 @@ contract RevenueVault is ReentrancyGuard {
 
         RevenueRecord storage r = _records[recordId];
         if (r.recordId == 0) revert RecordNotFound();
+        if (
+            msg.sender != deployer &&
+            msg.sender != projectRegistry.maintainerOf(r.parentId)
+        ) {
+            revert UnauthorizedSettler();
+        }
         if (r.status != RecordStatus.Pending) revert RecordNotPending();
         if (r.source != RevenueSource.Simulated && block.timestamp <= r.disputeDeadline) {
             revert DisputeWindowActive();
