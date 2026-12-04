@@ -1,0 +1,683 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="graphite">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NOSIH · Continuity Ledger</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- =====================================================================
+       3-STEP ONBOARDING & LAUNCH GATE OVERLAY
+       Accessible on first launch and anytime via Top Bar "Config & Checks"
+       ===================================================================== -->
+  <div id="onboarding-overlay" class="overlay-backdrop" role="dialog" aria-modal="true" aria-labelledby="onboarding-title">
+    <div class="onboarding-shell">
+      <header class="onboarding-header">
+        <div class="brand-lockup">
+          <svg class="brand-mark" width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+            <rect x="1.5" y="1.5" width="17" height="17" rx="2" stroke="currentColor" stroke-width="1.3"/>
+            <line x1="6" y1="5" x2="6" y2="15" stroke="currentColor" stroke-width="1.3"/>
+            <line x1="14" y1="5" x2="14" y2="15" stroke="currentColor" stroke-width="1.3"/>
+            <line x1="6" y1="6.5" x2="14" y2="13.5" stroke="currentColor" stroke-width="1.3"/>
+            <circle cx="6" cy="6.5" r="1.6" fill="currentColor"/>
+            <circle cx="14" cy="13.5" r="1.6" fill="currentColor"/>
+          </svg>
+          <div>
+            <h1 id="onboarding-title" class="onboarding-title">NOSIH · Continuity Ledger</h1>
+            <p class="onboarding-subtitle">Archival Software Lineage, OpenFund Attribution &amp; Succession Instrument</p>
+          </div>
+        </div>
+        <div class="onboarding-header-actions">
+          <button type="button" id="onboarding-theme-toggle" class="btn btn-ghost btn-sm" title="Switch Theme">
+            <span class="theme-label">Graphite</span>
+          </button>
+          <button type="button" id="onboarding-close-btn" class="btn btn-ghost btn-sm hidden" title="Return to Workspace">
+            Return to Workspace
+          </button>
+        </div>
+      </header>
+
+      <!-- Step Indicator Bar -->
+      <nav class="stepper" aria-label="Setup steps">
+        <button type="button" class="step-tab active" data-step="1">
+          <span class="step-num mono">01</span>
+          <span class="step-meta">
+            <span class="step-name">Paste .env</span>
+            <span class="step-state" id="step-1-state">Pending</span>
+          </span>
+        </button>
+        <button type="button" class="step-tab" data-step="2">
+          <span class="step-num mono">02</span>
+          <span class="step-meta">
+            <span class="step-name">System Checks</span>
+            <span class="step-state" id="step-2-state">7 Probes</span>
+          </span>
+        </button>
+        <button type="button" class="step-tab" data-step="3">
+          <span class="step-num mono">03</span>
+          <span class="step-meta">
+            <span class="step-name">Sign-In &amp; Launch</span>
+            <span class="step-state" id="step-3-state">Contracts Gate</span>
+          </span>
+        </button>
+      </nav>
+
+      <!-- Step 1: Paste .env All At Once -->
+      <section class="step-panel active" id="step-panel-1">
+        <div class="step-panel-head">
+          <div>
+            <h2>Step 1 · Paste <code class="mono">.env</code> Configuration All At Once</h2>
+            <p class="muted">Paste your complete environment file below. Keys are parsed locally, secrets are masked in the ledger UI, and contract addresses are staged for live verification.</p>
+          </div>
+          <button type="button" id="btn-load-demo-env" class="btn btn-secondary">
+            Load Local Demo .env Template
+          </button>
+        </div>
+
+        <div class="form-group">
+          <label for="env-textarea" class="field-label">Raw <code class="mono">.env</code> contents</label>
+          <textarea
+            id="env-textarea"
+            class="mono env-textarea"
+            rows="11"
+            spellcheck="false"
+            placeholder="EVM_RPC_URL=http://127.0.0.1:8545&#10;EVM_CHAIN_ID=31337&#10;CONTRACT_PROJECT_REGISTRY=0x...&#10;CONTRACT_REVENUE_SPLITTER=0x...&#10;PINATA_JWT=...&#10;GITHUB_PAT=..."
+          ></textarea>
+        </div>
+
+        <div class="env-action-row">
+          <label class="checkbox-label">
+            <input type="checkbox" id="env-encrypt-checkbox" checked />
+            <span>Encrypt &amp; save locally</span>
+          </label>
+          <div class="action-cluster">
+            <span id="env-parse-status" class="status-inline muted"></span>
+            <button type="button" id="btn-save-parse-env" class="btn btn-primary">
+              Save &amp; Parse .env
+            </button>
+          </div>
+        </div>
+
+        <div id="env-warnings-box" class="notice notice-ochre hidden"></div>
+
+        <div id="env-parsed-container" class="parsed-keys-wrap hidden">
+          <div class="section-mini-head">
+            <span>Parsed Configuration Keys</span>
+            <span id="env-key-count" class="mono muted">0 keys</span>
+          </div>
+          <div class="table-scroll">
+            <table class="ledger-table">
+              <thead>
+                <tr>
+                  <th>Key</th>
+                  <th>Value (Secrets Masked)</th>
+                  <th>Classification</th>
+                </tr>
+              </thead>
+              <tbody id="env-parsed-tbody"></tbody>
+            </table>
+          </div>
+          <div class="step-footer-nav">
+            <button type="button" id="btn-goto-step-2" class="btn btn-primary">
+              Continue to System Checks &rarr;
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Step 2: Run System Checks Inside the App -->
+      <section class="step-panel" id="step-panel-2">
+        <div class="step-panel-head">
+          <div>
+            <h2>Step 2 · Run Live System Checks</h2>
+            <p class="muted">Executes all 7 diagnostic probes against your configured RPC, 9 smart contracts, IPFS/Pinata, GitHub API, local cache, CodeTrace engine, and webhook endpoint.</p>
+          </div>
+          <button type="button" id="btn-run-checks" class="btn btn-primary">
+            Run Live Checks
+          </button>
+        </div>
+
+        <div id="checks-summary-bar" class="checks-summary-bar">
+          <span class="muted">Ready to probe 7 subsystems.</span>
+          <span id="checks-summary-counts" class="mono"></span>
+        </div>
+
+        <div class="table-scroll">
+          <table class="ledger-table">
+            <thead>
+              <tr>
+                <th>Subsystem Probe</th>
+                <th>Status</th>
+                <th>Latency</th>
+                <th>Diagnostics</th>
+                <th>Fix Hint</th>
+              </tr>
+            </thead>
+            <tbody id="checks-tbody">
+              <tr>
+                <td colspan="5" class="empty-cell muted">Click <strong>Run Live Checks</strong> to execute the 7-probe verification suite.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="step-footer-nav">
+          <button type="button" class="btn btn-ghost" data-goto-step="1">&larr; Back to .env</button>
+          <button type="button" id="btn-goto-step-3" class="btn btn-primary">
+            Continue to Sign-In &amp; Launch &rarr;
+          </button>
+        </div>
+      </section>
+
+      <!-- Step 3: Contracts Sign-In & Launch -->
+      <section class="step-panel" id="step-panel-3">
+        <div class="step-panel-head">
+          <div>
+            <h2>Step 3 · Contracts Sign-In &amp; Launch</h2>
+            <p class="muted">Bind your active session to the verified Nosih contracts using an EIP-1193 wallet signature or an immediate local demo persona.</p>
+          </div>
+        </div>
+
+        <div class="signin-grid">
+          <!-- Option A: Wallet EIP-1193 -->
+          <div class="signin-card">
+            <div class="signin-card-tag mono">OPTION A · EIP-1193 / METAMASK</div>
+            <h3>Connect Wallet &amp; Sign-In</h3>
+            <p class="muted">Requests account access via <code class="mono">eth_requestAccounts</code> and signs a deterministic Nosih session challenge via <code class="mono">personal_sign</code>.</p>
+            <div class="wallet-meta mono" id="wallet-status-box">
+              Provider: <span id="wallet-provider-detect">Checking window.ethereum...</span>
+            </div>
+            <button type="button" id="btn-wallet-signin" class="btn btn-primary btn-full">
+              Connect Wallet &amp; Sign-In
+            </button>
+          </div>
+
+          <!-- Option B: Demo Persona -->
+          <div class="signin-card">
+            <div class="signin-card-tag mono">OPTION B · LOCAL / HACKATHON MODE</div>
+            <h3>Sign In with Demo Persona</h3>
+            <p class="muted">Immediate local session without MetaMask. Switch personas anytime from the top command bar to test permissions and reverts.</p>
+            <div class="persona-grid" id="demo-persona-grid">
+              <button type="button" class="persona-option active" data-persona="Alice">
+                <span class="persona-name">Alice</span>
+                <span class="persona-role">Founder · NovaCore Lead</span>
+              </button>
+              <button type="button" class="persona-option" data-persona="Dev A">
+                <span class="persona-name">Dev A</span>
+                <span class="persona-role">Core Dev · Successor (30%)</span>
+              </button>
+              <button type="button" class="persona-option" data-persona="Dev B">
+                <span class="persona-name">Dev B</span>
+                <span class="persona-role">Core Dev (20%)</span>
+              </button>
+              <button type="button" class="persona-option" data-persona="NovaX Operator">
+                <span class="persona-name">NovaX Operator</span>
+                <span class="persona-role">Fork · 10% OpenFund</span>
+              </button>
+              <button type="button" class="persona-option" data-persona="NovaY Operator">
+                <span class="persona-name">NovaY Operator</span>
+                <span class="persona-role">Independent Fork</span>
+              </button>
+              <button type="button" class="persona-option" data-persona="Attacker">
+                <span class="persona-name">Attacker</span>
+                <span class="persona-role">Unauthorized Security Test</span>
+              </button>
+            </div>
+            <button type="button" id="btn-demo-signin" class="btn btn-secondary btn-full">
+              Sign In as <span id="selected-persona-label">Alice</span> &amp; Launch
+            </button>
+          </div>
+        </div>
+
+        <div id="signin-feedback" class="notice hidden"></div>
+
+        <div class="step-footer-nav">
+          <button type="button" class="btn btn-ghost" data-goto-step="2">&larr; Back to System Checks</button>
+          <span class="mono muted" id="contract-bind-summary">9 contracts staged for session binding</span>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <!-- =====================================================================
+       CMD+K SEARCH & COMMAND PALETTE MODAL
+       ===================================================================== -->
+  <div id="cmdk-overlay" class="overlay-backdrop hidden" role="dialog" aria-modal="true" aria-label="Command Search">
+    <div class="cmdk-modal">
+      <div class="cmdk-input-row">
+        <span class="mono muted">/</span>
+        <input type="text" id="cmdk-input" placeholder="Search nodes, forks, contributors, CIDs, events, or views..." autocomplete="off" />
+        <kbd class="kbd">ESC</kbd>
+      </div>
+      <div id="cmdk-results" class="cmdk-results"></div>
+    </div>
+  </div>
+
+  <!-- =====================================================================
+       MAIN 5-ZONE NOSIH WORKSPACE
+       ===================================================================== -->
+  <div id="workspace-root" class="workspace-shell">
+    <!-- ZONE 1: TOP COMMAND BAR -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand-compact">
+          <svg class="brand-mark" width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+            <rect x="1.5" y="1.5" width="17" height="17" rx="2" stroke="currentColor" stroke-width="1.4"/>
+            <line x1="6" y1="5" x2="6" y2="15" stroke="currentColor" stroke-width="1.4"/>
+            <line x1="14" y1="5" x2="14" y2="15" stroke="currentColor" stroke-width="1.4"/>
+            <line x1="6" y1="6.5" x2="14" y2="13.5" stroke="currentColor" stroke-width="1.4"/>
+            <circle cx="6" cy="6.5" r="1.5" fill="currentColor"/>
+            <circle cx="14" cy="13.5" r="1.5" fill="currentColor"/>
+          </svg>
+          <span class="brand-title">NOSIH</span>
+          <span class="brand-sep">&middot;</span>
+          <span class="brand-sub">Continuity Ledger</span>
+        </div>
+
+        <button type="button" id="btn-open-cmdk" class="search-trigger" title="Search ledger (Cmd+K)">
+          <span>Search nodes, CIDs, events...</span>
+          <kbd class="kbd">⌘K</kbd>
+        </button>
+      </div>
+
+      <!-- 5 Graph View Lenses -->
+      <div class="topbar-center">
+        <div class="segmented" id="lens-switcher" role="tablist" aria-label="Graph View Lenses">
+          <button type="button" class="seg-btn active" data-lens="lineage" role="tab" aria-selected="true">Lineage</button>
+          <button type="button" class="seg-btn" data-lens="contributors" role="tab" aria-selected="false">Contributors</button>
+          <button type="button" class="seg-btn" data-lens="economics" role="tab" aria-selected="false">Economics</button>
+          <button type="button" class="seg-btn" data-lens="governance" role="tab" aria-selected="false">Governance</button>
+          <button type="button" class="seg-btn" data-lens="evidence" role="tab" aria-selected="false">Evidence</button>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <div class="segmented segmented-compact" id="projection-switcher" aria-label="Projection Mode">
+          <button type="button" class="seg-btn active" data-proj="2d">2D</button>
+          <button type="button" class="seg-btn" data-proj="3d">3D</button>
+        </div>
+
+        <button type="button" id="btn-theme-toggle" class="btn btn-ghost btn-sm" title="Toggle Slate Graphite / Archival Paper">
+          <span class="theme-label">Graphite</span>
+        </button>
+
+        <div class="persona-select-wrap">
+          <label for="topbar-persona-select" class="sr-only">Active Persona</label>
+          <select id="topbar-persona-select" class="select-compact">
+            <option value="Alice">Alice (Lead)</option>
+            <option value="Dev A">Dev A (Successor)</option>
+            <option value="Dev B">Dev B (Contributor)</option>
+            <option value="NovaX Operator">NovaX Operator</option>
+            <option value="NovaY Operator">NovaY Operator</option>
+            <option value="Attacker">Attacker (Test)</option>
+          </select>
+        </div>
+
+        <button type="button" id="btn-config-pill" class="health-pill" title="Open .env Config &amp; System Checks">
+          <span class="health-dot dot-slate" id="health-pill-dot"></span>
+          <span id="health-pill-text">Config &amp; Checks</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- BODY: 4 COLUMNS BELOW TOP BAR -->
+    <div class="workspace-body">
+      <!-- ZONE 2: LEFT RAIL NAVIGATION -->
+      <aside class="left-rail" aria-label="Workspace Navigation">
+        <div class="rail-section-label">INSTRUMENTS</div>
+        <nav class="rail-nav" id="left-rail-nav">
+          <button type="button" class="rail-item active" data-view="universe">
+            <span class="rail-code mono">01</span>
+            <span class="rail-label">Project Universe</span>
+          </button>
+          <button type="button" class="rail-item" data-view="codetrace">
+            <span class="rail-code mono">02</span>
+            <span class="rail-label">CodeTrace Scanner</span>
+          </button>
+          <button type="button" class="rail-item" data-view="openfund">
+            <span class="rail-code mono">03</span>
+            <span class="rail-label">OpenFund Simulator</span>
+          </button>
+          <button type="button" class="rail-item" data-view="succession">
+            <span class="rail-code mono">04</span>
+            <span class="rail-label">Succession Control</span>
+          </button>
+          <button type="button" class="rail-item" data-view="risk">
+            <span class="rail-code mono">05</span>
+            <span class="rail-label">Risk Radar</span>
+            <span class="rail-badge mono" id="risk-count-badge">3</span>
+          </button>
+          <button type="button" class="rail-item" data-view="export">
+            <span class="rail-code mono">06</span>
+            <span class="rail-label">Export Center</span>
+          </button>
+          <button type="button" class="rail-item" data-view="config">
+            <span class="rail-code mono">07</span>
+            <span class="rail-label">Config &amp; .env</span>
+          </button>
+        </nav>
+
+        <div class="rail-divider"></div>
+
+        <div class="rail-section-label">SEMANTIC LEGEND</div>
+        <ul class="legend-list">
+          <li><span class="swatch swatch-sage"></span>Active Funding / Verified</li>
+          <li><span class="swatch swatch-ochre"></span>CodeTrace Derivative</li>
+          <li><span class="swatch swatch-steel"></span>Registered Fork</li>
+          <li><span class="swatch swatch-brass"></span>Governance / Succession</li>
+          <li><span class="swatch swatch-slate"></span>Independent / Dependency</li>
+          <li><span class="swatch swatch-crimson"></span>Disputed / Revert</li>
+        </ul>
+
+        <div class="rail-footer">
+          <div class="rail-session-card">
+            <div class="rail-session-label">SESSION ACTOR</div>
+            <div class="rail-session-actor" id="rail-actor-name">Not signed in</div>
+            <div class="rail-session-addr mono" id="rail-actor-addr">0x0000...0000</div>
+          </div>
+        </div>
+      </aside>
+
+      <!-- ZONE 3: CENTER STAGE (GRAPH CANVAS + DEDICATED VIEWS) -->
+      <main class="center-stage">
+        <!-- VIEW 1: PROJECT UNIVERSE GRAPH -->
+        <section id="view-universe" class="stage-view active">
+          <div class="canvas-toolbar">
+            <div class="canvas-meta">
+              <span class="canvas-lens-tag mono" id="active-lens-readout">LENS: LINEAGE</span>
+              <span class="canvas-sep">|</span>
+              <span class="mono muted" id="graph-counts-readout">10 nodes &middot; 11 edges</span>
+              <span id="diff-mode-badge" class="badge badge-brass hidden">DIFF: BEFORE vs AFTER</span>
+            </div>
+            <div class="canvas-controls">
+              <button type="button" id="btn-zoom-in" class="btn btn-ghost btn-xs mono" title="Zoom In">+</button>
+              <button type="button" id="btn-zoom-out" class="btn btn-ghost btn-xs mono" title="Zoom Out">&minus;</button>
+              <button type="button" id="btn-zoom-fit" class="btn btn-ghost btn-xs" title="Fit Graph">Fit</button>
+              <button type="button" id="btn-reset-collapse" class="btn btn-ghost btn-xs" title="Expand All Nodes">Expand All</button>
+            </div>
+          </div>
+
+          <div class="graph-canvas-wrap" id="graph-canvas-wrap">
+            <canvas id="nosih-graph-canvas"></canvas>
+            <!-- Hover Mini-Card -->
+            <div id="graph-hover-card" class="hover-card hidden" role="tooltip"></div>
+            <!-- 3D Orbital Hint -->
+            <div id="orbital-hint" class="orbital-hint mono hidden">
+              3D ORBITAL · Drag to rotate &middot; Scroll to zoom &middot; Double-click node to collapse
+            </div>
+          </div>
+
+          <!-- BOTTOM TIME MACHINE SCRUBBER -->
+          <div class="time-scrubber">
+            <div class="scrubber-controls">
+              <button type="button" id="btn-tm-prev" class="btn btn-ghost btn-xs mono" title="Previous Event">&laquo;</button>
+              <button type="button" id="btn-tm-play" class="btn btn-secondary btn-xs" title="Play / Pause History">Play</button>
+              <button type="button" id="btn-tm-next" class="btn btn-ghost btn-xs mono" title="Next Event">&raquo;</button>
+            </div>
+            <div class="scrubber-track-wrap">
+              <input type="range" id="tm-slider" min="0" max="11" value="11" step="1" aria-label="Time Machine Rewind Slider" />
+              <div class="scrubber-meta">
+                <span class="mono" id="tm-current-code">T12 / T12</span>
+                <span id="tm-current-title">Latest Ledger State</span>
+                <span class="mono muted" id="tm-current-time">2026-12-04 19:50 UTC</span>
+              </div>
+            </div>
+            <label class="diff-toggle-label">
+              <input type="checkbox" id="tm-diff-toggle" />
+              <span>Before vs After Diff</span>
+            </label>
+          </div>
+        </section>
+
+        <!-- VIEW 2: CODETRACE SCANNER -->
+        <section id="view-codetrace" class="stage-view panel-view">
+          <div class="view-header">
+            <div>
+              <h2>CodeTrace Scanner</h2>
+              <p class="muted">Deterministic AST &amp; token-shingle containment verification against canonical <code class="mono">NovaCore</code> repositories.</p>
+            </div>
+            <div class="quick-pills">
+              <span class="muted">Quick targets:</span>
+              <button type="button" class="btn btn-secondary btn-xs ct-quick" data-repo="https://github.com/novaw-labs/novaw-engine">NovaW</button>
+              <button type="button" class="btn btn-secondary btn-xs ct-quick" data-repo="https://github.com/novav-org/novav-fork">NovaV</button>
+              <button type="button" class="btn btn-secondary btn-xs ct-quick" data-repo="https://github.com/cleanroom/control-repo">ControlRepo</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="input-action-bar">
+              <input type="text" id="ct-repo-input" class="mono" value="https://github.com/novaw-labs/novaw-engine" placeholder="https://github.com/org/repo" />
+              <button type="button" id="btn-ct-scan" class="btn btn-primary">Run CodeTrace Scan</button>
+            </div>
+          </div>
+
+          <div id="ct-result-area" class="stack-md">
+            <div class="card empty-state muted">
+              Select a quick target (<code class="mono">NovaW</code>, <code class="mono">NovaV</code>, <code class="mono">ControlRepo</code>) or paste a repository URL and click <strong>Run CodeTrace Scan</strong>.
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 3: OPENFUND SIMULATOR -->
+        <section id="view-openfund" class="stage-view panel-view">
+          <div class="view-header">
+            <div>
+              <h2>OpenFund Revenue Waterfall Simulator</h2>
+              <p class="muted">Simulate commercial revenue distribution through <code class="mono">OpenFundRouter</code> according to accepted on-chain agreements.</p>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="of-controls-grid">
+              <div class="form-group">
+                <label class="field-label" for="of-project-select">Target Project</label>
+                <select id="of-project-select">
+                  <option value="novax">NovaX · Commercial Fork (10% / 1000 bps Active Agreement)</option>
+                  <option value="novay">NovaY · Independent Fork (No Accepted Agreement)</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label class="field-label" for="of-amount-input">Gross Revenue Amount (INR ₹)</label>
+                <input type="number" id="of-amount-input" class="mono" value="1000000" min="1000" step="10000" />
+              </div>
+              <div class="form-group of-btn-align">
+                <button type="button" id="btn-of-simulate" class="btn btn-primary">Simulate Waterfall</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="of-result-area" class="stack-md">
+            <div class="card empty-state muted">
+              Choose <strong>NovaX</strong> or <strong>NovaY</strong> and run the waterfall simulation to inspect contributor payouts or contract revert guards.
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 4: SUCCESSION CONTROL ROOM -->
+        <section id="view-succession" class="stage-view panel-view">
+          <div class="view-header">
+            <div>
+              <h2>Succession Control Room</h2>
+              <p class="muted">Liveness heartbeat monitoring, inactivity threshold enforcement (90 days), unauthorized claim guards, and deterministic successor handoff.</p>
+            </div>
+            <span class="badge badge-brass mono" id="succ-state-badge">ACTIVE · HEARTBEAT HEALTHY</span>
+          </div>
+
+          <div class="kpi-grid">
+            <div class="kpi-card">
+              <div class="kpi-label">PROJECT LEAD</div>
+              <div class="kpi-value" id="succ-current-lead">Alice</div>
+              <div class="kpi-sub mono" id="succ-lead-addr">0xA11c...e001</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">DESIGNATED SUCCESSOR</div>
+              <div class="kpi-value" id="succ-successor">Dev A</div>
+              <div class="kpi-sub mono">0xDeva...0002</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">ELAPSED SINCE PING</div>
+              <div class="kpi-value mono" id="succ-elapsed">14 days</div>
+              <div class="kpi-sub mono">Threshold: 90 days</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">INACTIVITY FLAG</div>
+              <div class="kpi-value" id="succ-flag-status">Cleared</div>
+              <div class="kpi-sub mono" id="succ-clock-offset">Demo Clock: +0d</div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="section-mini-head">
+              <span>SuccessionVault Contract Actions</span>
+              <span class="mono muted">0x5ucc...e551</span>
+            </div>
+            <div class="action-bar-wrap">
+              <button type="button" id="btn-succ-ping" class="btn btn-secondary">Heartbeat ping()</button>
+              <button type="button" id="btn-succ-ff" class="btn btn-secondary">Fast-Forward Demo Clock (+91 days)</button>
+              <button type="button" id="btn-succ-flag" class="btn btn-secondary">Flag Inactive</button>
+              <button type="button" id="btn-succ-attacker" class="btn btn-danger-subtle">Test Attacker Claim (Reverts)</button>
+              <button type="button" id="btn-succ-activate" class="btn btn-primary">Activate Successor (Dev A)</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="section-mini-head">
+              <span>Succession Execution Ledger</span>
+              <span class="mono muted" id="succ-log-count">0 calls</span>
+            </div>
+            <div class="table-scroll">
+              <table class="ledger-table">
+                <thead>
+                  <tr>
+                    <th>Time</th>
+                    <th>Caller</th>
+                    <th>Method</th>
+                    <th>Outcome</th>
+                    <th>Diagnostic</th>
+                  </tr>
+                </thead>
+                <tbody id="succ-log-tbody">
+                  <tr>
+                    <td colspan="5" class="empty-cell muted">No succession actions executed in this session yet.</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 5: RISK RADAR -->
+        <section id="view-risk" class="stage-view panel-view">
+          <div class="view-header">
+            <div>
+              <h2>Risk Radar</h2>
+              <p class="muted">Active lineage anomalies, right-of-reply windows, succession drift, and agreement compliance flags.</p>
+            </div>
+          </div>
+          <div class="card">
+            <div class="table-scroll">
+              <table class="ledger-table">
+                <thead>
+                  <tr>
+                    <th>Severity</th>
+                    <th>Entity</th>
+                    <th>Category</th>
+                    <th>Finding</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody id="risk-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 6: EXPORT CENTER -->
+        <section id="view-export" class="stage-view panel-view">
+          <div class="view-header">
+            <div>
+              <h2>Export Center &amp; Cache Integrity</h2>
+              <p class="muted">Generate portable, cryptographically verifiable <code class="mono">.nosihbundle</code> archives and test stateless cache reconstruction from on-chain events.</p>
+            </div>
+          </div>
+
+          <div class="export-grid">
+            <div class="card">
+              <div class="signin-card-tag mono">ARCHIVE EXPORT</div>
+              <h3>Download <code class="mono">.nosihbundle</code> ZIP</h3>
+              <p class="muted">Packages full project graph, signed agreements, CodeTrace evidence manifests, IPFS CIDs, and SHA-256 Merkle proofs.</p>
+              <button type="button" id="btn-export-download" class="btn btn-primary">Download .nosihbundle ZIP</button>
+              <div id="export-download-status" class="status-note mono muted"></div>
+            </div>
+
+            <div class="card">
+              <div class="signin-card-tag mono">PROOF VERIFICATION</div>
+              <h3>Verify Bundle Inline</h3>
+              <p class="muted">Validates manifest signature, Merkle root against <code class="mono">BundleAnchor</code>, and file-level SHA-256 hashes.</p>
+              <button type="button" id="btn-export-verify" class="btn btn-secondary">Run Inline Verification</button>
+              <div id="export-verify-output" class="verify-box hidden"></div>
+            </div>
+
+            <div class="card">
+              <div class="signin-card-tag mono">STATELESS RECOVERY</div>
+              <h3>Wipe &amp; Rebuild Cache</h3>
+              <p class="muted">Drops the local derived cache and replays canonical on-chain events and IPFS metadata to prove zero lock-in.</p>
+              <button type="button" id="btn-rebuild-cache" class="btn btn-danger-subtle">Wipe &amp; Rebuild Cache</button>
+              <div id="rebuild-cache-output" class="verify-box hidden"></div>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <!-- ZONE 4: RIGHT 9-TAB UNIVERSAL NODE & EDGE INSPECTOR -->
+      <aside class="inspector-panel" aria-label="Universal Node and Edge Inspector">
+        <div id="inspector-time-banner" class="time-banner hidden"></div>
+
+        <div class="inspector-header" id="inspector-header">
+          <div class="inspector-badges">
+            <span class="chip chip-slate mono" id="insp-type-chip">PROJECT</span>
+            <span class="chip chip-sage mono" id="insp-trust-badge">L5 · VERIFIED</span>
+            <span class="chip chip-steel" id="insp-status-pill">Active</span>
+          </div>
+          <h3 class="inspector-title" id="insp-title">NovaCore</h3>
+          <div class="inspector-id mono muted" id="insp-id">proj:novacore · 0x71C0...9a2F</div>
+        </div>
+
+        <nav class="inspector-tabs" id="inspector-tabs" role="tablist" aria-label="Inspector Sections">
+          <button type="button" class="insp-tab active" data-tab="overview">Overview</button>
+          <button type="button" class="insp-tab" data-tab="relationships">Relationships</button>
+          <button type="button" class="insp-tab" data-tab="log">Log</button>
+          <button type="button" class="insp-tab" data-tab="documents">Documents</button>
+          <button type="button" class="insp-tab" data-tab="verification">Verification</button>
+          <button type="button" class="insp-tab" data-tab="evidence">Code Evidence</button>
+          <button type="button" class="insp-tab" data-tab="money">Money</button>
+          <button type="button" class="insp-tab" data-tab="governance">Governance</button>
+          <button type="button" class="insp-tab" data-tab="export">Export</button>
+        </nav>
+
+        <div class="inspector-body" id="inspector-body">
+          <!-- Dynamically populated by app.js -->
+        </div>
+      </aside>
+
+      <!-- ZONE 5: FAR-RIGHT VERTICAL HISTORY RAIL (TIME MACHINE) -->
+      <aside class="history-rail" aria-label="Chronological History Rail">
+        <div class="history-rail-head">
+          <div>
+            <div class="rail-section-label" style="margin:0;">TIME MACHINE</div>
+            <div class="history-subtitle muted">Chronological Ledger</div>
+          </div>
+          <span class="mono muted" id="history-count">12</span>
+        </div>
+        <div class="history-list" id="history-list">
+          <!-- Populated chronologically by app.js -->
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <script src="graph.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

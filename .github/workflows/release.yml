@@ -1,0 +1,153 @@
+name: Release
+
+on:
+  push:
+    branches:
+      - main
+      - master
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: Build (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macos-arm64
+            os: macos-14
+            target: aarch64-apple-darwin
+            asset_name: nosih-macos-arm64
+            app_zip: Nosih-macos-arm64.app.zip
+            is_macos: true
+
+          - name: macos-x64
+            os: macos-14
+            target: x86_64-apple-darwin
+            asset_name: nosih-macos-x86_64
+            app_zip: Nosih-macos-x86_64.app.zip
+            is_macos: true
+
+          - name: linux-x64
+            os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            asset_name: nosih-linux-x86_64
+            is_macos: false
+
+          - name: windows-x64
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            asset_name: nosih-windows-x86_64
+            is_macos: false
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.name }}-${{ matrix.target }}
+
+      - name: Build nosih release binary
+        run: cargo build --release --bin nosih --target ${{ matrix.target }}
+
+      - name: Package macOS app bundle and tarball
+        if: matrix.is_macos
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          chmod +x ./scripts/build-macos-app.sh
+          ./scripts/build-macos-app.sh \
+            --binary "target/${{ matrix.target }}/release/nosih" \
+            --output-dir dist \
+            --zip-name "${{ matrix.app_zip }}"
+          rm -rf dist/Nosih.app
+          tar -czf "dist/${{ matrix.asset_name }}.tar.gz" \
+            -C "target/${{ matrix.target }}/release" nosih
+          ls -lh dist/
+
+      - name: Package Linux tarball
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          tar -czf "dist/${{ matrix.asset_name }}.tar.gz" \
+            -C "target/${{ matrix.target }}/release" nosih
+          ls -lh dist/
+
+      - name: Package Windows zip
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Compress-Archive `
+            -Path "target/${{ matrix.target }}/release/nosih.exe" `
+            -DestinationPath "dist/${{ matrix.asset_name }}.zip" `
+            -Force
+          Get-ChildItem dist/
+
+      - name: Upload platform bundle artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset_name }}
+          path: dist/*
+          if-no-files-found: error
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download all platform bundles
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt
+        working-directory: release-assets
+        run: |
+          set -euo pipefail
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Determine release tag and metadata
+        id: release_meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+            echo "name=Nosih ${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=latest" >> "$GITHUB_OUTPUT"
+            echo "name=Nosih Latest Build" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Create or update GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.release_meta.outputs.tag }}
+          name: ${{ steps.release_meta.outputs.name }}
+          generate_release_notes: true
+          make_latest: true
+          files: release-assets/*

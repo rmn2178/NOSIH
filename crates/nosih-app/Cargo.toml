@@ -1,0 +1,30 @@
+[package]
+name = "nosih-app"
+version = "0.1.0"
+edition = "2021"
+description = "NOSIH main Axum server, Clap CLI, and embedded UI host"
+
+[[bin]]
+name = "nosih"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = { workspace = true }
+axum = { workspace = true }
+chrono = { workspace = true }
+clap = { workspace = true }
+hex = { workspace = true }
+mime_guess = { workspace = true }
+nosih-codetrace = { path = "../nosih-codetrace" }
+nosih-core = { path = "../nosih-core" }
+nosih-env = { path = "../nosih-env" }
+nosih-export = { path = "../nosih-export" }
+rust-embed = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+tokio = { workspace = true }
+tower-http = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+uuid = { workspace = true }

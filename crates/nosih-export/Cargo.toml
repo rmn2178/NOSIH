@@ -1,0 +1,15 @@
+[package]
+name = "nosih-export"
+version = "0.1.0"
+edition = "2021"
+description = "Cryptographic .nosihbundle ZIP exporter and offline verifier for NOSIH"
+
+[dependencies]
+anyhow = { workspace = true }
+chrono = { workspace = true }
+hex = { workspace = true }
+nosih-core = { path = "../nosih-core" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+zip = { workspace = true }

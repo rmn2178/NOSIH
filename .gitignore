@@ -1,0 +1,21 @@
+# Rust build artifacts
+target/
+
+# Foundry / Solidity build artifacts
+contracts/out/
+contracts/cache/
+
+# Environment and local runtime state
+.env
+.env.local
+.nosih-data/
+
+# Generated Nosih continuity bundles and packaged builds
+*.nosihbundle
+dist/
+Nosih.app/
+
+# OS & editor files
+.DS_Store
+*.swp
+*.swo

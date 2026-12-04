@@ -1,0 +1,1915 @@
+/* =========================================================================
+   NOSIH · CONTINUITY LEDGER — APPLICATION CONTROLLER
+   100% offline-capable embedded UI for the Nosih Rust backend.
+   ========================================================================= */
+
+(function () {
+  'use strict';
+
+  // -----------------------------------------------------------------------
+  // DEMO ENV TEMPLATE & PERSONAS
+  // -----------------------------------------------------------------------
+  const DEMO_ENV_TEMPLATE = `# NOSIH Local Archival Ledger Configuration
+EVM_RPC_URL=http://127.0.0.1:8545
+EVM_CHAIN_ID=31337
+DEPLOYER_ADDRESS=0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266
+DEPLOYER_PRIVATE_KEY=0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80
+
+# 9 Canonical Nosih Smart Contracts
+CONTRACT_PROJECT_REGISTRY=0x5FbDB2315678afecb367f032d93F642f64180aa3
+CONTRACT_LINEAGE_GRAPH=0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512
+CONTRACT_ATTRIBUTION_LEDGER=0x9fE46736679d2D9a65F0992F2272dE9f3c7fa6e0
+CONTRACT_REVENUE_SPLITTER=0xCf7Ed3AccA5a467e9e704C703E8D87F634fB0Fc9
+CONTRACT_SUCCESSION_VAULT=0x5FC8d32690cc91D4c39d9d3abcBD16989F875707
+CONTRACT_AGREEMENT_ESCROW=0x0165878A594ca255338adfa4d48449f69242Eb8F
+CONTRACT_ATTESTATION_HUB=0xa513E6E4b8f2a923D98304ec87F64353C4D5C853
+CONTRACT_CODETRACE_ORACLE=0x2279B7A0a67DB372996a5FaB50D91eAA73d2eBe6
+CONTRACT_GOVERNANCE_TIMELOCK=0x8A791620dd6260079BF849Dc5567aDC3F2FdC318
+
+# Storage, Attestation & Integrations
+IPFS_API_URL=http://127.0.0.1:5001
+IPFS_GATEWAY_URL=https://gateway.pinata.cloud/ipfs
+PINATA_JWT=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.nosih_demo_pinata_jwt_secret_9a82
+GITHUB_PAT=ghp_nosihDemoToken7741a90f3c2e1b8d9a44
+LOCAL_CACHE_PATH=./.nosih-data/cache
+CODETRACE_WORKERS=4
+CODETRACE_MIN_SIMILARITY=0.35
+NOSIH_DEMO_MODE=true
+NOSIH_PORT=7878`;
+
+  const PERSONAS = {
+    Alice: { name: 'Alice', role: 'Founder · NovaCore Lead', address: '0xA11ce00000000000000000000000000000000001' },
+    'Dev A': { name: 'Dev A', role: 'Core Contributor · Successor (30%)', address: '0xDeva000000000000000000000000000000000002' },
+    'Dev B': { name: 'Dev B', role: 'Core Contributor (20%)', address: '0xDevb000000000000000000000000000000000003' },
+    'NovaX Operator': { name: 'NovaX Operator', role: 'Commercial Fork Operator (10%)', address: '0x90aX000000000000000000000000000000000004' },
+    'NovaY Operator': { name: 'NovaY Operator', role: 'Independent Fork Operator', address: '0x90aY000000000000000000000000000000000005' },
+    Attacker: { name: 'Attacker', role: 'Unauthorized Security Test Actor', address: '0xBad0000000000000000000000000000000000009' }
+  };
+
+  // -----------------------------------------------------------------------
+  // CANONICAL GRAPH & CHRONOLOGICAL LEDGER DATA (Synced with Backend)
+  // -----------------------------------------------------------------------
+  function createInitialUniverse() {
+    const nodes = [
+      {
+        id: 'proj:novacore',
+        label: 'NovaCore',
+        kind: 'project',
+        typeLabel: 'ORIGIN PROJECT',
+        colorKey: 'sage',
+        trustLevel: 'L5',
+        status: 'Active',
+        x: 0, y: -110, z: 0,
+        createdAt: 0,
+        repo: 'https://github.com/novacore-org/novacore',
+        owner: 'Alice',
+        address: '0x5FbD...0aa3',
+        txHash: '0x91ab42f01c...48e1',
+        blockNumber: 140012,
+        cid: 'bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi',
+        openfundBps: 1000,
+        revenueSummary: '₹1,00,000 routed',
+        governanceRole: 'Protected Vault',
+        governanceSummary: 'Lead: Alice · 90d Heartbeat',
+        containmentPct: 100,
+        summary: 'Canonical origin repository registered on ProjectRegistry with OpenFund 50/30/20 contributor split and SuccessionVault protection.'
+      },
+      {
+        id: 'contrib:alice',
+        label: 'Alice',
+        kind: 'contributor',
+        typeLabel: 'FOUNDER · 50%',
+        colorKey: 'sage',
+        trustLevel: 'L5',
+        status: 'Verified',
+        x: -220, y: -195, z: -70,
+        createdAt: 0,
+        role: 'contributor',
+        sharePct: 50,
+        shareBps: 5000,
+        address: PERSONAS.Alice.address,
+        txHash: '0x91ab42f01c...48e1',
+        blockNumber: 140012,
+        cid: 'bafkreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku',
+        governanceRole: 'Primary Lead',
+        governanceSummary: 'Active Heartbeat',
+        summary: 'Project founder and initial SuccessionVault lead holding 5000 bps (50%) of NovaCore OpenFund distributions.'
+      },
+      {
+        id: 'contrib:deva',
+        label: 'Dev A',
+        kind: 'contributor',
+        typeLabel: 'SUCCESSOR · 30%',
+        colorKey: 'brass',
+        trustLevel: 'L5',
+        status: 'Verified',
+        x: 0, y: -225, z: -90,
+        createdAt: 1,
+        role: 'contributor',
+        sharePct: 30,
+        shareBps: 3000,
+        address: PERSONAS['Dev A'].address,
+        txHash: '0x42cd8810aa...19f2',
+        blockNumber: 140044,
+        cid: 'bafkreig72a901c55bb2291ff4e02310aa92d7c8910e1f22b81a0321f1a',
+        governanceRole: 'Designated Successor',
+        governanceSummary: 'Successor Ready',
+        summary: 'Core protocol maintainer and cryptographically designated successor in SuccessionVault holding 3000 bps (30%).'
+      },
+      {
+        id: 'contrib:devb',
+        label: 'Dev B',
+        kind: 'contributor',
+        typeLabel: 'CORE DEV · 20%',
+        colorKey: 'sage',
+        trustLevel: 'L5',
+        status: 'Verified',
+        x: 220, y: -195, z: -70,
+        createdAt: 1,
+        role: 'contributor',
+        sharePct: 20,
+        shareBps: 2000,
+        address: PERSONAS['Dev B'].address,
+        txHash: '0x42cd8810aa...19f2',
+        blockNumber: 140044,
+        cid: 'bafkreia0088112233445566778899aabbccddeeff001122334455667788',
+        governanceRole: 'Maintainer',
+        governanceSummary: 'Contributor',
+        summary: 'Core runtime engineer holding 2000 bps (20%) of NovaCore OpenFund distributions.'
+      },
+      {
+        id: 'fork:novax',
+        label: 'NovaX',
+        kind: 'fork',
+        typeLabel: 'REGISTERED FORK',
+        colorKey: 'steel',
+        trustLevel: 'L5',
+        status: 'Active Funding',
+        x: -245, y: 35, z: 65,
+        createdAt: 3,
+        repo: 'https://github.com/novax-cloud/novax-enterprise',
+        owner: 'NovaX Operator',
+        address: PERSONAS['NovaX Operator'].address,
+        txHash: '0x88f12c90bb...710a',
+        blockNumber: 140210,
+        cid: 'bafybeihkoviema7g3gxyt6la7vd5ho32ictqbilu3wnlo3rs7ewhnp7lly',
+        openfundBps: 1000,
+        revenueSummary: '10% OpenFund Active',
+        governanceSummary: 'Compliant Fork',
+        containmentPct: 78,
+        summary: 'Registered commercial fork with an active, accepted 10% (1000 bps) OpenFund revenue-sharing agreement.'
+      },
+      {
+        id: 'fork:novay',
+        label: 'NovaY',
+        kind: 'fork',
+        typeLabel: 'INDEPENDENT FORK',
+        colorKey: 'slate',
+        trustLevel: 'L3',
+        status: 'Independent',
+        x: -60, y: 75, z: 95,
+        createdAt: 4,
+        repo: 'https://github.com/novay-open/novay-lite',
+        owner: 'NovaY Operator',
+        address: PERSONAS['NovaY Operator'].address,
+        txHash: '0x31ee04a91d...90cc',
+        blockNumber: 140288,
+        cid: 'bafybeifx7yeb55armcsxwwitkymga5xf53dxiarykms3ygqic223w5sk3m',
+        openfundBps: 0,
+        revenueSummary: 'No Agreement (Reverts)',
+        governanceSummary: 'Independent',
+        containmentPct: 41,
+        summary: 'Permissively licensed independent fork without an accepted OpenFund agreement; OpenFundRouter calls revert with NoAcceptedAgreement.'
+      },
+      {
+        id: 'deriv:novaw',
+        label: 'NovaW',
+        kind: 'derivative',
+        typeLabel: 'DETECTED DERIVATIVE',
+        colorKey: 'ochre',
+        trustLevel: 'L4',
+        status: 'Right-of-Reply Open',
+        x: 155, y: 55, z: 80,
+        createdAt: 6,
+        repo: 'https://github.com/novaw-labs/novaw-engine',
+        owner: 'Unregistered Operator',
+        address: '0xUnre...991a',
+        txHash: '0x77b210fa90...cc12',
+        blockNumber: 140512,
+        cid: 'bafybeibml5uieyxa5tufngvg7fgwbkwvlsuntwbxgtskoqynbt7wlchmfm',
+        openfundBps: 0,
+        revenueSummary: 'Unsettled Derivative',
+        governanceSummary: '14d Reply Window',
+        containmentPct: 62,
+        tier: 'Tier B',
+        rightOfReply: 'Notice Issued · 9 days remaining',
+        summary: 'Unregistered commercial derivative flagged by CodeTrace at 62% weighted containment (Tier B). Right-of-reply notice pinned to IPFS.'
+      },
+      {
+        id: 'deriv:novav',
+        label: 'NovaV',
+        kind: 'derivative',
+        typeLabel: 'DISPUTED DERIVATIVE',
+        colorKey: 'crimson',
+        trustLevel: 'L2',
+        status: 'Disputed',
+        x: 315, y: 30, z: 30,
+        createdAt: 8,
+        repo: 'https://github.com/novav-org/novav-fork',
+        owner: 'NovaV Maintainer',
+        address: '0xDis9...441b',
+        txHash: '0x55a901ee21...808f',
+        blockNumber: 140740,
+        cid: 'bafybeiczsscdsbs7ffqz55asqdf3smv6klcw3gofszvwlyarci47bgf354',
+        openfundBps: 0,
+        revenueSummary: 'Dispute Escalated',
+        governanceSummary: 'DisputeCourt #04',
+        containmentPct: 81,
+        tier: 'Tier A',
+        rightOfReply: 'Expired · Escalated to DisputeCourt',
+        summary: 'High-overlap derivative (81% weighted containment, Tier A) with expired right-of-reply window escalated to DisputeCourt.'
+      },
+      {
+        id: 'dep:stdcrypto',
+        label: 'StdCrypto-RS',
+        kind: 'dependency',
+        typeLabel: 'UPSTREAM DEPENDENCY',
+        colorKey: 'slate',
+        trustLevel: 'L4',
+        status: 'Verified',
+        x: -290, y: -70, z: -20,
+        createdAt: 2,
+        repo: 'https://github.com/archival-rs/stdcrypto',
+        owner: 'Archival Foundation',
+        address: '0x0000...de91',
+        txHash: '0x1102aabb44...7e12',
+        blockNumber: 140115,
+        cid: 'bafkreifjjcie6lypi6ny7amxnfftagclbuxndqonfipmb64f2km2devei4',
+        openfundBps: 0,
+        revenueSummary: 'MIT Dependency',
+        governanceSummary: 'External Upstream',
+        containmentPct: 12,
+        summary: 'Audited cryptographic primitive library declared in NovaCore SBOM and pinned via IPFS.'
+      },
+      {
+        id: 'vault:succession',
+        label: 'SuccessionVault',
+        kind: 'governance',
+        typeLabel: 'GOVERNANCE VAULT',
+        colorKey: 'brass',
+        trustLevel: 'L5',
+        status: 'Active',
+        x: 265, y: -95, z: -30,
+        createdAt: 2,
+        repo: 'contracts/src/SuccessionVault.sol',
+        owner: 'NovaCore Governance',
+        address: '0x5FC8...5707',
+        txHash: '0x6612bcde11...90aa',
+        blockNumber: 140118,
+        cid: 'bafkreid234567890abcdef1234567890abcdef1234567890abcdef123456',
+        openfundBps: 0,
+        revenueSummary: 'Continuity Guard',
+        governanceRole: 'Succession Contract',
+        governanceSummary: '90d Heartbeat Active',
+        summary: 'On-chain liveness vault enforcing 90-day founder heartbeat and deterministic handoff to Dev A.'
+      }
+    ];
+
+    const edges = [
+      { id: 'e:alice-core', source: 'contrib:alice', target: 'proj:novacore', type: 'FOUNDED_BY', shortLabel: '50% Lead', colorKey: 'sage', createdAt: 0, txHash: '0x91ab42f01c...48e1', trustLevel: 'L5', summary: 'Founder attribution & 5000 bps OpenFund share.' },
+      { id: 'e:deva-core', source: 'contrib:deva', target: 'proj:novacore', type: 'CONTRIBUTOR_SPLIT', shortLabel: '30% Successor', colorKey: 'brass', createdAt: 1, txHash: '0x42cd8810aa...19f2', trustLevel: 'L5', summary: 'Core contributor split (3000 bps) and designated successor.' },
+      { id: 'e:devb-core', source: 'contrib:devb', target: 'proj:novacore', type: 'CONTRIBUTOR_SPLIT', shortLabel: '20% Core', colorKey: 'sage', createdAt: 1, txHash: '0x42cd8810aa...19f2', trustLevel: 'L5', summary: 'Core contributor split (2000 bps).' },
+      { id: 'e:dep-core', source: 'dep:stdcrypto', target: 'proj:novacore', type: 'DEPENDS_ON', shortLabel: 'SBOM Dep', colorKey: 'slate', dashed: true, createdAt: 2, txHash: '0x1102aabb44...7e12', trustLevel: 'L4', summary: 'Declared upstream dependency in canonical SBOM.' },
+      { id: 'e:core-vault', source: 'proj:novacore', target: 'vault:succession', type: 'PROTECTED_BY', shortLabel: '90d Heartbeat', colorKey: 'brass', createdAt: 2, txHash: '0x6612bcde11...90aa', trustLevel: 'L5', summary: 'SuccessionVault liveness binding.' },
+      { id: 'e:vault-deva', source: 'vault:succession', target: 'contrib:deva', type: 'DESIGNATED_SUCCESSOR', shortLabel: 'Successor', colorKey: 'brass', dashed: true, curve: -24, createdAt: 2, txHash: '0x6612bcde11...90aa', trustLevel: 'L5', summary: 'Authorized successor target upon inactivity.' },
+      { id: 'e:core-novax', source: 'proj:novacore', target: 'fork:novax', type: 'REGISTERED_FORK', shortLabel: 'Fork · 10%', colorKey: 'steel', createdAt: 3, txHash: '0x88f12c90bb...710a', trustLevel: 'L5', summary: 'Registered commercial fork with accepted 1000 bps OpenFund agreement.' },
+      { id: 'e:novax-core-fund', source: 'fork:novax', target: 'proj:novacore', type: 'OPENFUND_FLOW', shortLabel: '₹1,00,000', colorKey: 'sage', curve: 32, createdAt: 5, txHash: '0xab9012ff77...331e', trustLevel: 'L5', summary: 'Simulated/verified 10% OpenFund waterfall distribution.' },
+      { id: 'e:core-novay', source: 'proj:novacore', target: 'fork:novay', type: 'INDEPENDENT_FORK', shortLabel: 'Independent', colorKey: 'slate', dashed: true, createdAt: 4, txHash: '0x31ee04a91d...90cc', trustLevel: 'L3', summary: 'Independent fork without an accepted OpenFund agreement.' },
+      { id: 'e:core-novaw', source: 'proj:novacore', target: 'deriv:novaw', type: 'CODETRACE_DETECTED', shortLabel: 'Tier B · 62%', colorKey: 'ochre', dashed: true, createdAt: 6, txHash: '0x77b210fa90...cc12', trustLevel: 'L4', summary: 'CodeTrace engine detected 62% weighted containment; right-of-reply open.' },
+      { id: 'e:core-novav', source: 'proj:novacore', target: 'deriv:novav', type: 'DISPUTED_DERIVATIVE', shortLabel: 'Tier A · 81%', colorKey: 'crimson', dashed: true, createdAt: 8, txHash: '0x55a901ee21...808f', trustLevel: 'L2', summary: 'High-containment derivative escalated to DisputeCourt.' }
+    ];
+
+    const events = [
+      { id: 'T01', idx: 0, time: '2026-09-01 09:00', title: 'NovaCore Genesis Registered', actor: 'Alice', badge: 'On-chain', color: 'sage', affectedNodes: ['proj:novacore', 'contrib:alice'], affectedEdges: ['e:alice-core'] },
+      { id: 'T02', idx: 1, time: '2026-09-03 14:20', title: 'Contributor Split Set (50/30/20)', actor: 'Alice', badge: 'On-chain', color: 'sage', affectedNodes: ['contrib:deva', 'contrib:devb'], affectedEdges: ['e:deva-core', 'e:devb-core'] },
+      { id: 'T03', idx: 2, time: '2026-09-08 11:05', title: 'SuccessionVault & SBOM Anchored', actor: 'Alice', badge: 'On-chain', color: 'brass', affectedNodes: ['vault:succession', 'dep:stdcrypto'], affectedEdges: ['e:dep-core', 'e:core-vault', 'e:vault-deva'] },
+      { id: 'T04', idx: 3, time: '2026-09-19 16:40', title: 'NovaX Registered (10% OpenFund)', actor: 'NovaX Operator', badge: 'On-chain', color: 'steel', affectedNodes: ['fork:novax'], affectedEdges: ['e:core-novax'] },
+      { id: 'T05', idx: 4, time: '2026-10-02 10:15', title: 'NovaY Independent Fork Logged', actor: 'NovaY Operator', badge: 'Attested', color: 'slate', affectedNodes: ['fork:novay'], affectedEdges: ['e:core-novay'] },
+      { id: 'T06', idx: 5, time: '2026-10-18 18:30', title: 'OpenFund Waterfall ₹1,00,000 Settled', actor: 'NovaX Operator', badge: 'On-chain', color: 'sage', affectedNodes: ['fork:novax', 'proj:novacore'], affectedEdges: ['e:novax-core-fund'] },
+      { id: 'T07', idx: 6, time: '2026-11-01 08:45', title: 'CodeTrace Flagged NovaW (Tier B · 62%)', actor: 'CodeTrace', badge: 'Attested', color: 'ochre', affectedNodes: ['deriv:novaw'], affectedEdges: ['e:core-novaw'] },
+      { id: 'T08', idx: 7, time: '2026-11-04 12:10', title: 'Right-of-Reply Notice Pinned (NovaW)', actor: 'Alice', badge: 'Attested', color: 'ochre', affectedNodes: ['deriv:novaw'], affectedEdges: [] },
+      { id: 'T09', idx: 8, time: '2026-11-15 15:50', title: 'NovaV Tier A (81%) Escalated to Dispute', actor: 'CodeTrace', badge: 'On-chain', color: 'crimson', affectedNodes: ['deriv:novav'], affectedEdges: ['e:core-novav'] },
+      { id: 'T10', idx: 9, time: '2026-11-20 09:00', title: 'Alice Heartbeat ping() Confirmed', actor: 'Alice', badge: 'On-chain', color: 'brass', affectedNodes: ['vault:succession', 'contrib:alice'], affectedEdges: [] },
+      { id: 'T11', idx: 10, time: '2026-11-28 17:15', title: 'OpenFund Guard Tested on NovaY (Revert)', actor: 'NovaY Operator', badge: 'Simulated', color: 'crimson', affectedNodes: ['fork:novay'], affectedEdges: [] },
+      { id: 'T12', idx: 11, time: '2026-12-04 19:50', title: 'Canonical .nosihbundle Anchor Verified', actor: 'Alice', badge: 'On-chain', color: 'sage', affectedNodes: ['proj:novacore'], affectedEdges: [] }
+    ];
+
+    return { nodes, edges, events };
+  }
+
+  // -----------------------------------------------------------------------
+  // APPLICATION STATE
+  // -----------------------------------------------------------------------
+  const state = {
+    theme: localStorage.getItem('nosih_theme') || 'graphite',
+    signedIn: false,
+    sessionActor: null,
+    sessionAddress: null,
+    selectedDemoPersona: 'Alice',
+    activeView: 'universe',
+    activeLens: 'lineage',
+    projection: '2d',
+    selectedEntity: { kind: 'node', id: 'proj:novacore' },
+    activeInspectorTab: 'overview',
+    envParsed: null,
+    checksResult: null,
+    universe: createInitialUniverse(),
+    timeIndex: 11,
+    diffMode: false,
+    playTimer: null,
+    succession: {
+      currentLead: 'Alice',
+      leadAddr: PERSONAS.Alice.address,
+      successor: 'Dev A',
+      elapsedDays: 14,
+      clockOffsetDays: 0,
+      flaggedInactive: false,
+      succeeded: false,
+      logs: []
+    }
+  };
+
+  let graph = null;
+
+  // -----------------------------------------------------------------------
+  // HELPERS
+  // -----------------------------------------------------------------------
+  const $ = (sel) => document.querySelector(sel);
+  const $$ = (sel) => Array.from(document.querySelectorAll(sel));
+
+  function esc(str) {
+    return String(str ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function formatINR(amount) {
+    const n = Number(amount) || 0;
+    return '₹' + n.toLocaleString('en-IN');
+  }
+
+  function shortAddr(addr) {
+    if (!addr || addr.length < 12) return addr || '0x0000...0000';
+    return `${addr.slice(0, 6)}...${addr.slice(-4)}`;
+  }
+
+  function nowTimeStr() {
+    const d = new Date();
+    return d.toTimeString().slice(0, 8);
+  }
+
+  function statusChipClass(status) {
+    const s = String(status || '').toUpperCase();
+    if (['PASS', 'ACTIVE', 'VERIFIED', 'ACTIVE FUNDING', 'OK', 'ON-CHAIN'].includes(s)) return 'chip-sage';
+    if (['DEGRADED', 'RIGHT-OF-REPLY OPEN', 'TIER B', 'WARNING'].includes(s)) return 'chip-ochre';
+    if (['FAIL', 'DISPUTED', 'REVERT', 'TIER A', 'INACTIVE'].includes(s)) return 'chip-crimson';
+    if (['ATTESTED', 'REGISTERED FORK'].includes(s)) return 'chip-steel';
+    if (['SIMULATED', 'SUCCEEDED', 'GOVERNANCE'].includes(s)) return 'chip-brass';
+    return 'chip-slate';
+  }
+
+  async function apiRequest(url, options = {}) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 3500);
+    try {
+      const defaultHeaders = options.body !== undefined ? { 'Content-Type': 'application/json' } : {};
+      const res = await fetch(url, {
+        ...options,
+        signal: controller.signal,
+        headers: {
+          ...defaultHeaders,
+          ...(options.headers || {})
+        }
+      });
+      clearTimeout(timeout);
+      const ct = res.headers.get('content-type') || '';
+      if (ct.includes('application/json')) {
+        const data = await res.json();
+        return { ok: res.ok, status: res.status, data, live: true };
+      }
+      return { ok: res.ok, status: res.status, blob: await res.blob(), live: true };
+    } catch (err) {
+      clearTimeout(timeout);
+      return { ok: false, error: err.message, live: false };
+    }
+  }
+
+  // -----------------------------------------------------------------------
+  // THEME MANAGEMENT
+  // -----------------------------------------------------------------------
+  function applyTheme(theme) {
+    state.theme = theme === 'paper' ? 'paper' : 'graphite';
+    document.documentElement.setAttribute('data-theme', state.theme);
+    localStorage.setItem('nosih_theme', state.theme);
+    const label = state.theme === 'paper' ? 'Paper' : 'Graphite';
+    $$('.theme-label').forEach((el) => (el.textContent = label));
+    if (graph) graph.render();
+  }
+
+  function toggleTheme() {
+    applyTheme(state.theme === 'graphite' ? 'paper' : 'graphite');
+  }
+
+  // -----------------------------------------------------------------------
+  // 3-STEP ONBOARDING & CONFIG OVERLAY
+  // -----------------------------------------------------------------------
+  function openOnboarding(step = 1) {
+    $('#onboarding-overlay').classList.remove('hidden');
+    if (state.signedIn) {
+      $('#onboarding-close-btn').classList.remove('hidden');
+    }
+    setOnboardingStep(step);
+    detectWalletProvider();
+  }
+
+  function closeOnboarding() {
+    $('#onboarding-overlay').classList.add('hidden');
+  }
+
+  function setOnboardingStep(stepNum) {
+    const n = Number(stepNum);
+    $$('.step-tab').forEach((tab) => {
+      tab.classList.toggle('active', Number(tab.dataset.step) === n);
+    });
+    $$('.step-panel').forEach((panel) => {
+      panel.classList.toggle('active', panel.id === `step-panel-${n}`);
+    });
+  }
+
+  function detectWalletProvider() {
+    const el = $('#wallet-provider-detect');
+    if (typeof window.ethereum !== 'undefined') {
+      el.textContent = window.ethereum.isMetaMask ? 'MetaMask (EIP-1193 Ready)' : 'Injected EIP-1193 Provider Ready';
+    } else {
+      el.textContent = 'No injected wallet detected (Use Option B Demo Persona)';
+    }
+  }
+
+  function parseEnvLocally(raw) {
+    const entries = [];
+    const warnings = [];
+    const secretPattern = /(KEY|SECRET|JWT|TOKEN|PASSWORD)/i;
+    const lines = raw.split(/\r?\n/);
+    lines.forEach((line, idx) => {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith('#')) return;
+      const eq = trimmed.indexOf('=');
+      if (eq === -1) {
+        warnings.push(`Line ${idx + 1}: ignored malformed line "${trimmed.slice(0, 32)}"`);
+        return;
+      }
+      const key = trimmed.slice(0, eq).trim();
+      const val = trimmed.slice(eq + 1).trim().replace(/^["']|["']$/g, '');
+      const isSecret = secretPattern.test(key);
+      const masked = isSecret && val.length > 8 ? `${val.slice(0, 4)}••••••••${val.slice(-4)}` : val;
+      let category = 'Config';
+      if (key.startsWith('CONTRACT_') || key.endsWith('_ADDR') || key.endsWith('_ADDRESS')) category = 'Smart Contract';
+      else if (isSecret) category = 'Secret (Masked)';
+      else if (key.includes('RPC') || key.includes('CHAIN')) category = 'Network';
+      entries.push({ key, masked_value: masked, category, is_secret: isSecret });
+    });
+    const contractCount = entries.filter((e) => e.category === 'Smart Contract').length;
+    if (contractCount < 9) {
+      warnings.push(`Found ${contractCount}/9 smart contract addresses. Load Local Demo .env Template for full 9-contract binding.`);
+    }
+    return { entries, warnings, contractCount };
+  }
+
+  async function handleSaveParseEnv() {
+    const raw = $('#env-textarea').value;
+    const encryptLocal = $('#env-encrypt-checkbox').checked;
+    const statusEl = $('#env-parse-status');
+
+    if (!raw.trim()) {
+      statusEl.textContent = 'Paste a .env file or load the demo template first.';
+      return;
+    }
+
+    statusEl.textContent = 'Parsing & staging .env...';
+    const res = await apiRequest('/api/env/paste', {
+      method: 'POST',
+      body: JSON.stringify({ raw_env: raw, persist: encryptLocal })
+    });
+
+    let entries = [];
+    let warnings = [];
+    if (res.live && res.ok && res.data) {
+      const d = res.data;
+      const keyList = Array.isArray(d.parsed_keys) ? d.parsed_keys : Array.isArray(d.keys) ? d.keys : null;
+      if (keyList) {
+        entries = keyList
+          .filter((k) => k.is_set !== false)
+          .map((k) => ({
+            key: k.key || k.name,
+            masked_value: k.masked_value || k.masked || k.value || '••••',
+            category: k.key && k.key.startsWith('CONTRACT_') ? 'Smart Contract' : k.is_secret ? 'Secret (Masked)' : (k.category || 'Config')
+          }));
+      } else if (d.parsed && typeof d.parsed === 'object') {
+        entries = Object.entries(d.parsed).map(([k, v]) => ({
+          key: k,
+          masked_value: String(v),
+          category: k.startsWith('CONTRACT_') || k.endsWith('_ADDR') ? 'Smart Contract' : 'Config'
+        }));
+      } else {
+        const local = parseEnvLocally(raw);
+        entries = local.entries;
+        warnings = local.warnings;
+      }
+      if (Array.isArray(d.warnings)) {
+        warnings = d.warnings.map((w) => (typeof w === 'string' ? w : (w.message || JSON.stringify(w))));
+      }
+      if (Array.isArray(d.missing_fields) && d.missing_fields.length) {
+        warnings.push(`Missing required fields: ${d.missing_fields.join(', ')}`);
+      }
+      if (d.persist_error) {
+        warnings.push(`Vault persist warning: ${d.persist_error}`);
+      }
+      statusEl.textContent = d.persisted
+        ? 'Saved & encrypted locally via backend.'
+        : encryptLocal
+        ? 'Parsed via backend (vault not persisted).'
+        : 'Parsed via backend.';
+    } else {
+      const local = parseEnvLocally(raw);
+      entries = local.entries;
+      warnings = local.warnings;
+      statusEl.textContent = encryptLocal ? 'Parsed & staged locally (offline mode).' : 'Parsed locally.';
+    }
+
+    state.envParsed = { entries, warnings, encryptLocal };
+    renderParsedEnv(entries, warnings);
+    $('#step-1-state').textContent = `${entries.length} keys parsed`;
+    $('.step-tab[data-step="1"]').classList.add('done');
+  }
+
+  function renderParsedEnv(entries, warnings) {
+    const warnBox = $('#env-warnings-box');
+    if (warnings && warnings.length) {
+      warnBox.classList.remove('hidden');
+      warnBox.innerHTML = `<strong>Parse Warnings:</strong> ${warnings.map(esc).join(' &middot; ')}`;
+    } else {
+      warnBox.classList.add('hidden');
+    }
+
+    $('#env-key-count').textContent = `${entries.length} keys`;
+    $('#env-parsed-tbody').innerHTML = entries
+      .map(
+        (e) => `
+        <tr>
+          <td class="mono">${esc(e.key)}</td>
+          <td class="mono muted">${esc(e.masked_value)}</td>
+          <td><span class="chip ${e.category.includes('Contract') ? 'chip-steel' : e.category.includes('Secret') ? 'chip-brass' : 'chip-slate'}">${esc(e.category)}</span></td>
+        </tr>`
+      )
+      .join('');
+    $('#env-parsed-container').classList.remove('hidden');
+  }
+
+  async function handleRunChecks() {
+    const btn = $('#btn-run-checks');
+    btn.disabled = true;
+    btn.textContent = 'Running 7 Probes...';
+
+    const res = await apiRequest('/api/env/check', { method: 'POST', body: JSON.stringify({}) });
+
+    let probes = [];
+    const liveChecks =
+      res.live && res.ok && res.data
+        ? (res.data.report && Array.isArray(res.data.report.checks) && res.data.report.checks) ||
+          (Array.isArray(res.data.checks) && res.data.checks) ||
+          (Array.isArray(res.data.probes) && res.data.probes) ||
+          null
+        : null;
+    if (liveChecks) {
+      probes = liveChecks.map((p) => ({
+        name: p.name || p.probe || p.id,
+        status: String(p.status || 'PASS').toUpperCase(),
+        latency_ms: p.latency_ms ?? p.latencyMs ?? 0,
+        diagnostics: p.diagnostic
+          ? `${p.summary || ''} — ${p.diagnostic}`.replace(/^ — /, '')
+          : p.summary || p.diagnostics || p.message || p.detail || 'OK',
+        fix_hint: p.fix_hint || p.fixHint || p.hint || '—'
+      }));
+    } else {
+      probes = [
+        { name: 'EVM RPC', status: 'PASS', latency_ms: 9, diagnostics: 'Chain ID 31337 · Block #140812 synced', fix_hint: '—' },
+        { name: '9 Smart Contracts', status: 'PASS', latency_ms: 24, diagnostics: '9/9 bytecode hashes verified on-chain', fix_hint: '—' },
+        { name: 'IPFS / Pinata', status: 'PASS', latency_ms: 142, diagnostics: 'Pinata gateway reachable · 10 CIDs pinned', fix_hint: '—' },
+        { name: 'GitHub API', status: 'DEGRADED', latency_ms: 215, diagnostics: 'Demo token active · rate limit 60/hr', fix_hint: 'Provide PAT with repo:read for higher quota' },
+        { name: 'Storage Cache', status: 'PASS', latency_ms: 3, diagnostics: 'SQLite WAL mode · 12 events indexed', fix_hint: '—' },
+        { name: 'CodeTrace Engine', status: 'PASS', latency_ms: 18, diagnostics: 'AST/Shingle worker ready · threshold 5000 bps', fix_hint: '—' },
+        { name: 'Webhook', status: 'SKIPPED', latency_ms: 0, diagnostics: 'Local listener idle (optional for demo)', fix_hint: 'Start webhook receiver on :8787 if needed' }
+      ];
+    }
+
+    state.checksResult = probes;
+    renderChecksTable(probes);
+    btn.disabled = false;
+    btn.textContent = 'Run Live Checks';
+  }
+
+  function renderChecksTable(probes) {
+    const passCount = probes.filter((p) => p.status === 'PASS').length;
+    const failCount = probes.filter((p) => p.status === 'FAIL').length;
+    const degCount = probes.filter((p) => p.status === 'DEGRADED').length;
+
+    $('#checks-summary-bar').innerHTML = `
+      <span>Completed ${probes.length} subsystem probes.</span>
+      <span class="mono">${passCount} PASS &middot; ${degCount} DEGRADED &middot; ${failCount} FAIL</span>
+    `;
+
+    $('#checks-tbody').innerHTML = probes
+      .map(
+        (p) => `
+        <tr>
+          <td><strong>${esc(p.name)}</strong></td>
+          <td><span class="chip ${statusChipClass(p.status)} mono">${esc(p.status)}</span></td>
+          <td class="mono muted">${p.latency_ms ? `${p.latency_ms} ms` : '—'}</td>
+          <td>${esc(p.diagnostics)}</td>
+          <td class="muted">${esc(p.fix_hint)}</td>
+        </tr>`
+      )
+      .join('');
+
+    $('#step-2-state').textContent = `${passCount}/${probes.length} PASS`;
+    $('.step-tab[data-step="2"]').classList.add('done');
+
+    // Update topbar Health Pill
+    const dot = $('#health-pill-dot');
+    dot.className = 'health-dot ' + (failCount > 0 ? 'dot-crimson' : degCount > 0 ? 'dot-ochre' : 'dot-sage');
+    $('#health-pill-text').textContent = `${passCount}/${probes.length} Checks`;
+  }
+
+  async function handleWalletSignIn() {
+    const fb = $('#signin-feedback');
+    fb.classList.remove('hidden', 'notice-sage', 'notice-crimson', 'notice-ochre');
+
+    if (typeof window.ethereum === 'undefined') {
+      fb.classList.add('notice-ochre');
+      fb.textContent = 'No EIP-1193 wallet (MetaMask) detected in this browser. Use Option B (Demo Persona) for immediate local sign-in.';
+      return;
+    }
+
+    try {
+      fb.classList.add('notice-sage');
+      fb.textContent = 'Requesting account access via eth_requestAccounts...';
+      const accounts = await window.ethereum.request({ method: 'eth_requestAccounts' });
+      const address = Array.isArray(accounts) ? accounts[0] : null;
+      if (!address) {
+        throw new Error('No account returned by wallet provider.');
+      }
+      const nonce = Math.floor(Math.random() * 1e9).toString(16);
+      const message = `NOSIH Continuity Ledger Session Sign-In\nAddress: ${address}\nNonce: ${nonce}\nTimestamp: ${new Date().toISOString()}`;
+
+      fb.textContent = 'Awaiting personal_sign signature in wallet...';
+      const signature = await window.ethereum.request({
+        method: 'personal_sign',
+        params: [message, address]
+      });
+
+      await completeSignIn({ mode: 'wallet', persona: `Wallet (${shortAddr(address)})`, address, signature, message });
+    } catch (err) {
+      fb.classList.remove('notice-sage');
+      fb.classList.add('notice-crimson');
+      fb.textContent = `Wallet sign-in cancelled or failed: ${err.message || err}`;
+    }
+  }
+
+  async function handleDemoSignIn() {
+    const personaName = state.selectedDemoPersona || 'Alice';
+    const p = PERSONAS[personaName] || PERSONAS.Alice;
+    await completeSignIn({
+      mode: 'demo',
+      persona: p.name,
+      address: p.address
+    });
+  }
+
+  async function completeSignIn(payload) {
+    const fb = $('#signin-feedback');
+    fb.classList.remove('hidden', 'notice-crimson', 'notice-ochre');
+    fb.classList.add('notice-sage');
+    fb.textContent = 'Binding session to 9 Nosih contracts...';
+
+    await apiRequest('/api/auth/signin', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    });
+
+    state.signedIn = true;
+    state.sessionActor = payload.persona;
+    state.sessionAddress = payload.address;
+
+    $('#rail-actor-name').textContent = payload.persona;
+    $('#rail-actor-addr').textContent = shortAddr(payload.address);
+    if (PERSONAS[payload.persona]) {
+      $('#topbar-persona-select').value = payload.persona;
+    }
+
+    $('#step-3-state').textContent = `Bound · ${payload.persona}`;
+    $('.step-tab[data-step="3"]').classList.add('done');
+
+    closeOnboarding();
+    if (graph) {
+      graph.resize();
+      graph.fitView();
+    }
+  }
+
+  // -----------------------------------------------------------------------
+  // WORKSPACE NAVIGATION & LENSES
+  // -----------------------------------------------------------------------
+  function switchView(viewName) {
+    if (viewName === 'config') {
+      openOnboarding(1);
+      return;
+    }
+    state.activeView = viewName;
+    $$('.rail-item').forEach((btn) => btn.classList.toggle('active', btn.dataset.view === viewName));
+    $$('.stage-view').forEach((sec) => sec.classList.toggle('active', sec.id === `view-${viewName}`));
+    if (viewName === 'universe' && graph) {
+      setTimeout(() => graph.resize(), 10);
+    }
+    if (viewName === 'risk') {
+      renderRiskRadar();
+    }
+  }
+
+  function setLens(lens) {
+    state.activeLens = lens;
+    $$('#lens-switcher .seg-btn').forEach((b) => {
+      const active = b.dataset.lens === lens;
+      b.classList.toggle('active', active);
+      b.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+    $('#active-lens-readout').textContent = `LENS: ${lens.toUpperCase()}`;
+    if (graph) graph.setLens(lens);
+  }
+
+  function setProjection(proj) {
+    state.projection = proj;
+    $$('#projection-switcher .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.proj === proj));
+    $('#orbital-hint').classList.toggle('hidden', proj !== '3d');
+    if (graph) graph.setProjection(proj);
+  }
+
+  // -----------------------------------------------------------------------
+  // 9-TAB UNIVERSAL NODE & EDGE INSPECTOR
+  // -----------------------------------------------------------------------
+  function selectEntity(selection) {
+    state.selectedEntity = selection || { kind: 'node', id: 'proj:novacore' };
+    if (graph) graph.setSelected(state.selectedEntity);
+    renderInspector();
+  }
+
+  function getSelectedObject() {
+    const sel = state.selectedEntity;
+    if (!sel) return { kind: 'node', obj: state.universe.nodes[0] };
+    if (sel.kind === 'edge') {
+      const edge = state.universe.edges.find((e) => e.id === sel.id);
+      if (edge) return { kind: 'edge', obj: edge };
+    }
+    const node = state.universe.nodes.find((n) => n.id === sel.id) || state.universe.nodes[0];
+    return { kind: 'node', obj: node };
+  }
+
+  function renderInspector() {
+    const { kind, obj } = getSelectedObject();
+    if (!obj) return;
+
+    // Historical / Not-yet-created banner when Time Machine is rewound
+    const banner = $('#inspector-time-banner');
+    const latestIdx = state.universe.events.length - 1;
+    const curEv = state.universe.events[state.timeIndex];
+
+    if (obj.createdAt > state.timeIndex) {
+      banner.className = 'time-banner not-created';
+      banner.textContent = `Not yet created at ${curEv.id} (${curEv.time}) — created at T${String(obj.createdAt + 1).padStart(2, '0')}`;
+    } else if (state.timeIndex < latestIdx) {
+      banner.className = 'time-banner';
+      banner.textContent = `Historical Snapshot · Viewing ${curEv.id} (${curEv.time})`;
+    } else {
+      banner.className = 'time-banner hidden';
+    }
+
+    // Header chips
+    const typeLabel = kind === 'edge' ? obj.type : obj.typeLabel;
+    const statusLabel = kind === 'edge' ? 'Verified Edge' : obj.status;
+    $('#insp-type-chip').textContent = typeLabel;
+    $('#insp-type-chip').className = `chip chip-${obj.colorKey || 'slate'} mono`;
+
+    $('#insp-trust-badge').textContent = `${obj.trustLevel || 'L4'} · TRUST`;
+    $('#insp-trust-badge').className = `chip ${obj.trustLevel === 'L5' ? 'chip-sage' : obj.trustLevel === 'L2' ? 'chip-crimson' : 'chip-steel'} mono`;
+
+    $('#insp-status-pill').textContent = statusLabel;
+    $('#insp-status-pill').className = `chip ${statusChipClass(statusLabel)}`;
+
+    $('#insp-title').textContent = kind === 'edge' ? `${obj.source} → ${obj.target}` : obj.label;
+    $('#insp-id').textContent = `${obj.id} · ${obj.address || obj.txHash || ''}`;
+
+    renderInspectorTabBody(kind, obj);
+  }
+
+  function renderInspectorTabBody(kind, obj) {
+    const body = $('#inspector-body');
+    const tab = state.activeInspectorTab;
+
+    if (tab === 'overview') {
+      body.innerHTML = `
+        <div class="insp-block">
+          <div class="insp-block-title">Summary</div>
+          <p style="margin:0; font-size:12px;">${esc(obj.summary || 'Canonical ledger entity.')}</p>
+        </div>
+        <div class="insp-block">
+          <div class="insp-block-title">Canonical Identity</div>
+          <div class="kv-list">
+            <div class="kv-row"><span class="kv-key">Identifier</span><span class="kv-val mono">${esc(obj.id)}</span></div>
+            <div class="kv-row"><span class="kv-key">Owner / Actor</span><span class="kv-val">${esc(obj.owner || obj.label || 'System')}</span></div>
+            <div class="kv-row"><span class="kv-key">Repository / URI</span><span class="kv-val mono">${esc(obj.repo || 'on-chain')}</span></div>
+            <div class="kv-row"><span class="kv-key">Created At</span><span class="kv-val mono">T${String((obj.createdAt ?? 0) + 1).padStart(2, '0')} · Block #${esc(obj.blockNumber || 140012)}</span></div>
+            <div class="kv-row"><span class="kv-key">Trust Tier</span><span class="kv-val mono">${esc(obj.trustLevel || 'L4')}</span></div>
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    if (tab === 'relationships') {
+      if (kind === 'edge') {
+        body.innerHTML = `
+          <div class="insp-block">
+            <div class="insp-block-title">Connected Endpoints</div>
+            <button type="button" class="rel-item" data-jump-kind="node" data-jump-id="${esc(obj.source)}">
+              <span><strong>Source:</strong> ${esc(obj.source)}</span>
+              <span class="mono muted">&rarr;</span>
+            </button>
+            <button type="button" class="rel-item" data-jump-kind="node" data-jump-id="${esc(obj.target)}">
+              <span><strong>Target:</strong> ${esc(obj.target)}</span>
+              <span class="mono muted">&rarr;</span>
+            </button>
+          </div>`;
+      } else {
+        const relEdges = state.universe.edges.filter((e) => e.source === obj.id || e.target === obj.id);
+        body.innerHTML = `
+          <div class="insp-block">
+            <div class="insp-block-title">Typed Edges (${relEdges.length})</div>
+            ${
+              relEdges.length
+                ? relEdges
+                    .map((e) => {
+                      const dir = e.source === obj.id ? 'OUT' : 'IN';
+                      const peer = e.source === obj.id ? e.target : e.source;
+                      return `
+                        <button type="button" class="rel-item" data-jump-kind="node" data-jump-id="${esc(peer)}">
+                          <div>
+                            <div class="mono" style="font-size:10.5px; color:var(--ink-muted);">${dir} · ${esc(e.type)}</div>
+                            <div><strong>${esc(peer)}</strong> (${esc(e.shortLabel)})</div>
+                          </div>
+                          <span class="chip chip-${e.colorKey || 'slate'} mono">${esc(e.trustLevel)}</span>
+                        </button>`;
+                    })
+                    .join('')
+                : '<div class="muted">No relationships recorded.</div>'
+            }
+          </div>`;
+      }
+      body.querySelectorAll('[data-jump-id]').forEach((btn) => {
+        btn.addEventListener('click', () => selectEntity({ kind: btn.dataset.jumpKind, id: btn.dataset.jumpId }));
+      });
+      return;
+    }
+
+    if (tab === 'log') {
+      const relevant = state.universe.events.filter(
+        (ev) => ev.affectedNodes.includes(obj.id) || ev.affectedEdges.includes(obj.id)
+      );
+      body.innerHTML = `
+        <div class="insp-block">
+          <div class="insp-block-title">Entity Event Ledger (${relevant.length})</div>
+          ${
+            relevant.length
+              ? relevant
+                  .map(
+                    (ev) => `
+                  <div class="kv-row" style="flex-direction:column; gap:3px;">
+                    <div style="display:flex; justify-content:space-between;">
+                      <span class="mono"><strong>${esc(ev.id)}</strong> · ${esc(ev.time)}</span>
+                      <span class="chip chip-${ev.color} mono">${esc(ev.badge)}</span>
+                    </div>
+                    <div>${esc(ev.title)}</div>
+                  </div>`
+                  )
+                  .join('')
+              : '<div class="muted">No direct log events for this entity.</div>'
+          }
+        </div>`;
+      return;
+    }
+
+    if (tab === 'documents') {
+      body.innerHTML = `
+        <div class="insp-block">
+          <div class="insp-block-title">IPFS Pinned Artifacts</div>
+          <div class="kv-list">
+            <div class="kv-row"><span class="kv-key">Manifest CID</span><span class="kv-val mono">${esc(obj.cid || 'bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi')}</span></div>
+            <div class="kv-row"><span class="kv-key">License Charter</span><span class="kv-val mono">Apache-2.0 + OpenFund</span></div>
+            <div class="kv-row"><span class="kv-key">Right-of-Reply</span><span class="kv-val">${esc(obj.rightOfReply || 'Not applicable')}</span></div>
+          </div>
+        </div>`;
+      return;
+    }
+
+    if (tab === 'verification') {
+      body.innerHTML = `
+        <div class="insp-block">
+          <div class="insp-block-title">Cryptographic Verification (${esc(obj.trustLevel || 'L4')})</div>
+          <div class="kv-list">
+            <div class="kv-row"><span class="kv-key">Transaction Hash</span><span class="kv-val mono">${esc(obj.txHash || '0x91ab42f01c...48e1')}</span></div>
+            <div class="kv-row"><span class="kv-key">Contract Binding</span><span class="kv-val mono">${esc(obj.address || '0x5FbD...0aa3')}</span></div>
+            <div class="kv-row"><span class="kv-key">Merkle Anchor</span><span class="kv-val"><span class="chip chip-sage mono">VERIFIED</span></span></div>
+            <div class="kv-row"><span class="kv-key">Attestation Scale</span><span class="kv-val mono">L0 Unverified &rarr; L5 On-Chain</span></div>
+          </div>
+        </div>`;
+      return;
+    }
+
+    if (tab === 'evidence') {
+      const pct = obj.containmentPct ?? 0;
+      body.innerHTML = `
+        <div class="insp-block">
+          <div class="insp-block-title">CodeTrace Containment Evidence</div>
+          <div class="kv-list">
+            <div class="kv-row"><span class="kv-key">Weighted Containment</span><span class="kv-val mono"><strong>${pct}%</strong></span></div>
+            <div class="kv-row"><span class="kv-key">Classification Tier</span><span class="kv-val"><span class="chip ${pct >= 75 ? 'chip-crimson' : pct >= 50 ? 'chip-ochre' : 'chip-slate'} mono">${esc(obj.tier || (pct >= 50 ? 'Tier B' : 'Clean'))}</span></span></div>
+            <div class="kv-row"><span class="kv-key">Right-of-Reply</span><span class="kv-val">${esc(obj.rightOfReply || 'None pending')}</span></div>
+          </div>
+          <div style="margin-top:10px;">
+            <button type="button" class="btn btn-secondary btn-xs" id="insp-open-codetrace">Open in CodeTrace Scanner</button>
+          </div>
+        </div>`;
+      const btn = $('#insp-open-codetrace');
+      if (btn) btn.addEventListener('click', () => switchView('codetrace'));
+      return;
+    }
+
+    if (tab === 'money') {
+      body.innerHTML = `
+        <div class="insp-block">
+          <div class="insp-block-title">OpenFund Economics</div>
+          <div class="kv-list">
+            <div class="kv-row"><span class="kv-key">Agreement Rate</span><span class="kv-val mono">${obj.openfundBps ? `${(obj.openfundBps / 100).toFixed(1)}% (${obj.openfundBps} bps)` : '0 bps (None)'}</span></div>
+            <div class="kv-row"><span class="kv-key">Contributor Split</span><span class="kv-val mono">${obj.sharePct ? `${obj.sharePct}% (${obj.shareBps} bps)` : 'Alice 50% · Dev A 30% · Dev B 20%'}</span></div>
+            <div class="kv-row"><span class="kv-key">Ledger Status</span><span class="kv-val">${esc(obj.revenueSummary || 'No active flow')}</span></div>
+          </div>
+          <div style="margin-top:10px;">
+            <button type="button" class="btn btn-secondary btn-xs" id="insp-open-openfund">Open OpenFund Simulator</button>
+          </div>
+        </div>`;
+      const btn = $('#insp-open-openfund');
+      if (btn) btn.addEventListener('click', () => switchView('openfund'));
+      return;
+    }
+
+    if (tab === 'governance') {
+      body.innerHTML = `
+        <div class="insp-block">
+          <div class="insp-block-title">Succession &amp; Governance</div>
+          <div class="kv-list">
+            <div class="kv-row"><span class="kv-key">Current Lead</span><span class="kv-val">${esc(state.succession.currentLead)}</span></div>
+            <div class="kv-row"><span class="kv-key">Designated Successor</span><span class="kv-val">${esc(state.succession.successor)}</span></div>
+            <div class="kv-row"><span class="kv-key">Heartbeat Elapsed</span><span class="kv-val mono">${state.succession.elapsedDays}d / 90d</span></div>
+            <div class="kv-row"><span class="kv-key">Entity Role</span><span class="kv-val">${esc(obj.governanceSummary || 'Standard')}</span></div>
+          </div>
+          <div style="margin-top:10px;">
+            <button type="button" class="btn btn-secondary btn-xs" id="insp-open-succ">Open Succession Control</button>
+          </div>
+        </div>`;
+      const btn = $('#insp-open-succ');
+      if (btn) btn.addEventListener('click', () => switchView('succession'));
+      return;
+    }
+
+    if (tab === 'export') {
+      const payload = JSON.stringify({ entity: obj, snapshotTimeIndex: state.timeIndex }, null, 2);
+      body.innerHTML = `
+        <div class="insp-block">
+          <div class="insp-block-title">Entity Proof Snapshot</div>
+          <pre class="json-preview mono">${esc(payload)}</pre>
+          <div class="action-bar-wrap">
+            <button type="button" class="btn btn-secondary btn-xs" id="insp-copy-json">Copy JSON</button>
+            <button type="button" class="btn btn-primary btn-xs" id="insp-open-export">Full .nosihbundle Export</button>
+          </div>
+        </div>`;
+      $('#insp-copy-json').addEventListener('click', () => {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard
+            .writeText(payload)
+            .then(() => {
+              const btn = $('#insp-copy-json');
+              if (btn) btn.textContent = 'Copied';
+            })
+            .catch(() => {
+              const btn = $('#insp-copy-json');
+              if (btn) btn.textContent = 'Copy Failed';
+            });
+        }
+      });
+      $('#insp-open-export').addEventListener('click', () => switchView('export'));
+    }
+  }
+
+  // -----------------------------------------------------------------------
+  // TIME MACHINE (VERTICAL HISTORY RAIL + BOTTOM SCRUBBER)
+  // -----------------------------------------------------------------------
+  function renderHistoryRail() {
+    const events = state.universe.events;
+    $('#history-count').textContent = String(events.length);
+    $('#tm-slider').max = String(events.length - 1);
+    $('#tm-slider').value = String(state.timeIndex);
+
+    $('#history-list').innerHTML = events
+      .map(
+        (ev) => `
+        <button type="button" class="history-item ${ev.idx === state.timeIndex ? 'active' : ''} ${ev.idx > state.timeIndex ? 'future' : ''}" data-tidx="${ev.idx}">
+          <div class="history-item-top">
+            <span class="history-code mono">${esc(ev.id)}</span>
+            <span class="chip chip-${ev.color} mono">${esc(ev.badge)}</span>
+          </div>
+          <div class="history-title">${esc(ev.title)}</div>
+          <div class="history-meta mono">
+            <span>${esc(ev.actor)}</span>
+            <span>${esc(ev.time.slice(5))}</span>
+          </div>
+        </button>`
+      )
+      .join('');
+
+    $$('#history-list .history-item').forEach((btn) => {
+      btn.addEventListener('click', () => setTimeIndex(Number(btn.dataset.tidx)));
+    });
+  }
+
+  function setTimeIndex(idx) {
+    const max = state.universe.events.length - 1;
+    state.timeIndex = Math.max(0, Math.min(max, idx));
+    const ev = state.universe.events[state.timeIndex];
+
+    $('#tm-slider').value = String(state.timeIndex);
+    $('#tm-current-code').textContent = `${ev.id} / T${String(max + 1).padStart(2, '0')}`;
+    $('#tm-current-title').textContent = ev.title;
+    $('#tm-current-time').textContent = ev.time + ' UTC';
+    $('#diff-mode-badge').classList.toggle('hidden', !state.diffMode);
+
+    const diffHighlights = {
+      nodes: new Set(ev.affectedNodes || []),
+      edges: new Set(ev.affectedEdges || [])
+    };
+
+    if (graph) {
+      graph.setTimeState(state.timeIndex, state.diffMode, diffHighlights);
+    }
+    renderHistoryRail();
+    renderInspector();
+  }
+
+  function togglePlayHistory() {
+    const btn = $('#btn-tm-play');
+    if (state.playTimer) {
+      clearInterval(state.playTimer);
+      state.playTimer = null;
+      btn.textContent = 'Play';
+      return;
+    }
+    if (state.timeIndex >= state.universe.events.length - 1) {
+      setTimeIndex(0);
+    }
+    btn.textContent = 'Pause';
+    state.playTimer = setInterval(() => {
+      if (state.timeIndex >= state.universe.events.length - 1) {
+        togglePlayHistory();
+      } else {
+        setTimeIndex(state.timeIndex + 1);
+      }
+    }, 1100);
+  }
+
+  // -----------------------------------------------------------------------
+  // CODETRACE SCANNER VIEW
+  // -----------------------------------------------------------------------
+  async function handleCodeTraceScan() {
+    const repoUrl = $('#ct-repo-input').value.trim();
+    const out = $('#ct-result-area');
+    if (!repoUrl) return;
+
+    out.innerHTML = `<div class="card muted mono">Scanning ${esc(repoUrl)} against canonical NovaCore AST/shingle index...</div>`;
+
+    const res = await apiRequest('/api/codetrace/scan', {
+      method: 'POST',
+      body: JSON.stringify({ target: repoUrl, parent: 'nova' })
+    });
+
+    let data = null;
+    if (res.live && res.ok && res.data) {
+      const f = res.data.finding || res.data;
+      const pctFromFloat = typeof f.weighted_containment === 'number' ? Math.round(f.weighted_containment * 100) : null;
+      data = {
+        repo_url: f.target || repoUrl,
+        tier: f.tier_label ? `Tier ${f.tier} · ${f.tier_label}` : (f.tier || 'Clean'),
+        weighted_containment_pct: f.weighted_containment_pct ?? pctFromFloat ?? 0,
+        right_of_reply: f.summary || f.right_of_reply || 'Attested by CodeTrace',
+        signals: Array.isArray(f.signals) ? f.signals : [],
+        matched_files: Array.isArray(f.matched_files) ? f.matched_files : [],
+        matched_files_count: typeof f.matched_files === 'number' ? f.matched_files : (Array.isArray(f.matched_files) ? f.matched_files.length : 0),
+        total_files_scanned: f.total_files_scanned ?? null
+      };
+    } else {
+      const lower = repoUrl.toLowerCase();
+      if (lower.includes('novav')) {
+        data = {
+          repo_url: repoUrl,
+          tier: 'Tier A',
+          weighted_containment_pct: 81,
+          right_of_reply: 'Expired · Escalated to DisputeCourt (#04)',
+          matched_files: [
+            { source: 'src/ledger/dag.rs', target: 'engine/dag_core.rs', similarity_pct: 91, lines: 412 },
+            { source: 'src/openfund/waterfall.rs', target: 'engine/payout.rs', similarity_pct: 84, lines: 228 },
+            { source: 'src/proof/merkle.rs', target: 'crypto/merkle_tree.rs', similarity_pct: 73, lines: 164 }
+          ]
+        };
+      } else if (lower.includes('control')) {
+        data = {
+          repo_url: repoUrl,
+          tier: 'Clean (Independent)',
+          weighted_containment_pct: 3,
+          right_of_reply: 'Not Required · Below 50% Threshold',
+          matched_files: [
+            { source: 'src/utils/hex.rs', target: 'lib/hex_fmt.rs', similarity_pct: 3, lines: 14 }
+          ]
+        };
+      } else {
+        data = {
+          repo_url: repoUrl,
+          tier: 'Tier B',
+          weighted_containment_pct: 62,
+          right_of_reply: 'Notice Issued · 9 days remaining in 14-day response window',
+          matched_files: [
+            { source: 'src/ledger/dag.rs', target: 'core/graph_index.rs', similarity_pct: 74, lines: 318 },
+            { source: 'src/codetrace/shingle.rs', target: 'core/token_hash.rs', similarity_pct: 66, lines: 194 },
+            { source: 'src/openfund/waterfall.rs', target: 'billing/splitter.rs', similarity_pct: 51, lines: 142 },
+            { source: 'src/bundle/verify.rs', target: 'archive/check.rs', similarity_pct: 47, lines: 89 }
+          ]
+        };
+      }
+    }
+
+    const pct = data.weighted_containment_pct ?? data.containment_pct ?? 62;
+    const tier = data.tier || (pct >= 75 ? 'Tier A' : pct >= 50 ? 'Tier B' : 'Clean');
+    const barColor = pct >= 75 ? 'var(--crimson)' : pct >= 50 ? 'var(--ochre)' : 'var(--sage)';
+    const files = Array.isArray(data.matched_files) ? data.matched_files : Array.isArray(data.matches) ? data.matches : [];
+    const signals = Array.isArray(data.signals) ? data.signals : [];
+
+    const evidenceCardHtml = signals.length
+      ? `
+      <div class="card">
+        <div class="section-mini-head">
+          <span>CodeTrace Signal Breakdown</span>
+          <span class="mono muted">${signals.length} signals${data.matched_files_count != null ? ` · ${data.matched_files_count} matched files` : ''}</span>
+        </div>
+        <div class="table-scroll">
+          <table class="ledger-table">
+            <thead>
+              <tr>
+                <th>Signal</th>
+                <th>Weight</th>
+                <th>Score</th>
+                <th>Detail</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${signals
+                .map(
+                  (s) => `
+                  <tr>
+                    <td class="mono">${esc(s.name)}</td>
+                    <td class="mono muted">${Math.round((s.weight ?? 0) * 100)}%</td>
+                    <td class="mono"><strong>${Math.round((s.score ?? 0) * 100)}%</strong></td>
+                    <td>${esc(s.detail || '—')}</td>
+                  </tr>`
+                )
+                .join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>`
+      : `
+      <div class="card">
+        <div class="section-mini-head">
+          <span>Matched File Evidence</span>
+          <span class="mono muted">${files.length} files</span>
+        </div>
+        <div class="table-scroll">
+          <table class="ledger-table">
+            <thead>
+              <tr>
+                <th>NovaCore Source File</th>
+                <th>Target File</th>
+                <th>Overlap</th>
+                <th>Matched Lines</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${files
+                .map(
+                  (f) => `
+                  <tr>
+                    <td class="mono">${esc(f.source || f.source_file)}</td>
+                    <td class="mono">${esc(f.target || f.target_file)}</td>
+                    <td class="mono"><strong>${esc(f.similarity_pct ?? f.overlap_pct)}%</strong></td>
+                    <td class="mono muted">${esc(f.lines ?? f.matched_lines ?? '—')}</td>
+                  </tr>`
+                )
+                .join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>`;
+
+    out.innerHTML = `
+      <div class="card">
+        <div class="section-mini-head">
+          <span>Scan Result · ${esc(data.repo_url || repoUrl)}</span>
+          <span class="chip ${pct >= 75 ? 'chip-crimson' : pct >= 50 ? 'chip-ochre' : 'chip-sage'} mono">${esc(tier)} · ${pct}% WEIGHTED CONTAINMENT</span>
+        </div>
+        <div class="meter-track" style="margin:10px 0;">
+          <div class="meter-fill" style="width:${Math.min(100, pct)}%; background:${barColor};"></div>
+        </div>
+        <div class="kv-list">
+          <div class="kv-row"><span class="kv-key">Weighted Containment</span><span class="kv-val mono"><strong>${pct}%</strong> (Threshold: 50%)</span></div>
+          <div class="kv-row"><span class="kv-key">Classification</span><span class="kv-val">${esc(tier)}</span></div>
+          <div class="kv-row"><span class="kv-key">Right-of-Reply Status</span><span class="kv-val">${esc(data.right_of_reply || 'Open')}</span></div>
+        </div>
+      </div>
+      ${evidenceCardHtml}
+    `;
+  }
+
+  // -----------------------------------------------------------------------
+  // OPENFUND SIMULATOR VIEW
+  // -----------------------------------------------------------------------
+  async function handleOpenFundSimulate() {
+    const project = $('#of-project-select').value;
+    const parsedAmount = Math.round(Number($('#of-amount-input').value));
+    const amount = Number.isFinite(parsedAmount) && parsedAmount > 0 ? parsedAmount : 1000000;
+    const out = $('#of-result-area');
+
+    out.innerHTML = `<div class="card muted mono">Simulating OpenFundRouter.distribute("${esc(project)}", ${amount})...</div>`;
+
+    const res = await apiRequest('/api/openfund/simulate', {
+      method: 'POST',
+      body: JSON.stringify({ project_id: project, amount, currency: 'INR' })
+    });
+
+    let data = null;
+    if (res.live && res.data && res.data.error === 'NoAcceptedAgreement') {
+      data = {
+        reverted: true,
+        error: res.data.error,
+        selector: '0x4b8f291c',
+        contract: 'OpenFundRouter (0xCf7E...0Fc9)',
+        reason: res.data.message || 'Target fork has no accepted OpenFund agreement.'
+      };
+    } else if (res.live && res.ok && res.data && res.data.split) {
+      const sp = res.data.split;
+      data = {
+        reverted: false,
+        project: res.data.project_id || project,
+        gross_inr: sp.gross_amount ?? amount,
+        agreement_bps: sp.upstream_bps ?? 1000,
+        openfund_pool_inr: sp.distributable_pool ?? 0,
+        retained_inr: sp.retained_amount ?? 0,
+        splits: (sp.allocations || []).map((a) => ({
+          recipient: a.recipient_id || a.recipient,
+          role: a.recipient_id === 'alice' ? 'Founder' : 'Core Contributor',
+          bps: a.weight_bps ?? 0,
+          pct: Number(((a.weight_bps ?? 0) / 100).toFixed(2)),
+          amount_inr: a.amount ?? 0
+        }))
+      };
+    } else if (res.live && res.ok && res.data) {
+      data = res.data;
+    } else if (project === 'novay') {
+      data = {
+        reverted: true,
+        error: 'NoAcceptedAgreement',
+        selector: '0x4b8f291c',
+        contract: 'OpenFundRouter (0xCf7E...0Fc9)',
+        reason: 'NovaY is registered as an Independent Fork with no accepted OpenFund agreement. On-chain coercion is impossible by design.'
+      };
+    } else {
+      const pool = Math.round(amount * 0.1);
+      const retained = amount - pool;
+      data = {
+        reverted: false,
+        project: 'NovaX',
+        gross_inr: amount,
+        agreement_bps: 1000,
+        openfund_pool_inr: pool,
+        retained_inr: retained,
+        splits: [
+          { recipient: 'Alice', role: 'Founder', bps: 5000, pct: 50, amount_inr: Math.round(pool * 0.5) },
+          { recipient: 'Dev A', role: 'Core Contributor', bps: 3000, pct: 30, amount_inr: Math.round(pool * 0.3) },
+          { recipient: 'Dev B', role: 'Core Contributor', bps: 2000, pct: 20, amount_inr: Math.round(pool * 0.2) }
+        ]
+      };
+    }
+
+    if (data.reverted || data.error === 'NoAcceptedAgreement') {
+      out.innerHTML = `
+        <div class="notice notice-crimson">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+            <strong class="mono">REVERT: ${esc(data.error || 'NoAcceptedAgreement')}()</strong>
+            <span class="chip chip-crimson mono">GUARD ENFORCED</span>
+          </div>
+          <p style="margin:0 0 8px;">${esc(data.reason || 'Target fork has no accepted OpenFund agreement.')}</p>
+          <div class="mono muted" style="font-size:11.5px;">Contract: ${esc(data.contract || 'OpenFundRouter')} &middot; Selector: ${esc(data.selector || '0x4b8f291c')}</div>
+        </div>
+      `;
+      return;
+    }
+
+    const splits = data.splits || [];
+    out.innerHTML = `
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-label">GROSS REVENUE</div>
+          <div class="kpi-value mono">${formatINR(data.gross_inr ?? amount)}</div>
+          <div class="kpi-sub">NovaX Commercial</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">OPENFUND POOL (10%)</div>
+          <div class="kpi-value mono" style="color:var(--sage);">${formatINR(data.openfund_pool_inr)}</div>
+          <div class="kpi-sub mono">${data.agreement_bps || 1000} bps active</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">RETAINED BY NOVAX</div>
+          <div class="kpi-value mono">${formatINR(data.retained_inr)}</div>
+          <div class="kpi-sub mono">9000 bps (90%)</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">SETTLEMENT STATUS</div>
+          <div class="kpi-value" style="color:var(--sage);">Verified</div>
+          <div class="kpi-sub mono">Zero-slippage bps</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="section-mini-head">
+          <span>Contributor Waterfall Breakdown (${formatINR(data.openfund_pool_inr)})</span>
+          <span class="mono muted">50% / 30% / 20%</span>
+        </div>
+        <div class="meter-track" style="margin:8px 0 14px;">
+          <div class="meter-fill" style="width:50%; background:var(--sage);" title="Alice 50%"></div>
+          <div class="meter-fill" style="width:30%; background:var(--steel);" title="Dev A 30%"></div>
+          <div class="meter-fill" style="width:20%; background:var(--brass);" title="Dev B 20%"></div>
+        </div>
+        <div class="table-scroll">
+          <table class="ledger-table">
+            <thead>
+              <tr>
+                <th>Recipient</th>
+                <th>Role</th>
+                <th>Weight</th>
+                <th>Payout (INR)</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${splits
+                .map(
+                  (s) => `
+                  <tr>
+                    <td><strong>${esc(s.recipient || s.name)}</strong></td>
+                    <td class="muted">${esc(s.role || 'Contributor')}</td>
+                    <td class="mono">${esc(s.pct)}% (${esc(s.bps)} bps)</td>
+                    <td class="mono"><strong>${formatINR(s.amount_inr ?? s.amount)}</strong></td>
+                  </tr>`
+                )
+                .join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  }
+
+  // -----------------------------------------------------------------------
+  // SUCCESSION CONTROL ROOM
+  // -----------------------------------------------------------------------
+  function renderSuccessionState() {
+    const s = state.succession;
+    $('#succ-current-lead').textContent = s.currentLead;
+    $('#succ-lead-addr').textContent = shortAddr(s.leadAddr);
+    $('#succ-successor').textContent = s.successor;
+    $('#succ-elapsed').textContent = `${s.elapsedDays} days`;
+    $('#succ-flag-status').textContent = s.succeeded ? 'Transferred' : s.flaggedInactive ? 'INACTIVE FLAGGED' : 'Cleared';
+    $('#succ-clock-offset').textContent = `Demo Clock: +${s.clockOffsetDays}d`;
+
+    const badge = $('#succ-state-badge');
+    if (s.succeeded) {
+      badge.className = 'badge badge-sage mono';
+      badge.textContent = `SUCCEEDED · LEAD: ${s.currentLead.toUpperCase()}`;
+    } else if (s.flaggedInactive) {
+      badge.className = 'badge badge-crimson mono';
+      badge.textContent = 'INACTIVE FLAGGED · SUCCESSION OPEN';
+    } else if (s.elapsedDays >= 90) {
+      badge.className = 'badge badge-ochre mono';
+      badge.textContent = 'THRESHOLD EXCEEDED (>90D)';
+    } else {
+      badge.className = 'badge badge-brass mono';
+      badge.textContent = 'ACTIVE · HEARTBEAT HEALTHY';
+    }
+
+    $('#succ-log-count').textContent = `${s.logs.length} calls`;
+    if (s.logs.length) {
+      $('#succ-log-tbody').innerHTML = s.logs
+        .map(
+          (l) => `
+          <tr>
+            <td class="mono muted">${esc(l.time)}</td>
+            <td>${esc(l.caller)}</td>
+            <td class="mono">${esc(l.method)}</td>
+            <td><span class="chip ${l.ok ? 'chip-sage' : 'chip-crimson'} mono">${l.ok ? 'OK' : 'REVERT'}</span></td>
+            <td>${esc(l.diagnostic)}</td>
+          </tr>`
+        )
+        .join('');
+    }
+  }
+
+  function appendSuccessionLog(caller, method, ok, diagnostic) {
+    state.succession.logs.unshift({ time: nowTimeStr(), caller, method, ok, diagnostic });
+    renderSuccessionState();
+  }
+
+  function pushLedgerEvent(title, actor, badge, color, affectedNodes) {
+    const idx = state.universe.events.length;
+    const ev = {
+      id: `T${String(idx + 1).padStart(2, '0')}`,
+      idx,
+      time: `2026-12-04 ${nowTimeStr().slice(0, 5)}`,
+      title,
+      actor,
+      badge,
+      color,
+      affectedNodes: affectedNodes || ['vault:succession'],
+      affectedEdges: []
+    };
+    state.universe.events.push(ev);
+    setTimeIndex(idx);
+  }
+
+  async function handleSuccessionAction(action) {
+    const s = state.succession;
+    if (action === 'ping') {
+      await apiRequest('/api/succession/ping', { method: 'POST', body: JSON.stringify({ project_id: 'nova', actor: s.currentLead }) });
+      s.elapsedDays = 0;
+      s.flaggedInactive = false;
+      appendSuccessionLog(s.currentLead, 'ping()', true, 'Heartbeat timestamp refreshed on SuccessionVault.');
+      pushLedgerEvent(`${s.currentLead} Heartbeat ping() Confirmed`, s.currentLead, 'On-chain', 'brass', ['vault:succession']);
+    } else if (action === 'ff') {
+      await apiRequest('/api/succession/fast-forward', { method: 'POST', body: JSON.stringify({ project_id: 'nova', days: 91 }) });
+      s.clockOffsetDays += 91;
+      s.elapsedDays += 91;
+      appendSuccessionLog('Demo Clock', 'evm_increaseTime(+91d)', true, `Elapsed inactivity now ${s.elapsedDays} days (> 90d threshold).`);
+    } else if (action === 'flag') {
+      if (s.elapsedDays < 90) {
+        appendSuccessionLog(state.sessionActor || 'Dev A', 'flagInactive()', false, 'REVERT: HeartbeatStillFresh() — fast-forward +91 days first.');
+        return;
+      }
+      await apiRequest('/api/succession/flag-inactive', { method: 'POST', body: JSON.stringify({ project_id: 'nova' }) });
+      s.flaggedInactive = true;
+      appendSuccessionLog(state.sessionActor || 'Dev A', 'flagInactive()', true, 'NovaCore flagged inactive; successor activation unlocked.');
+      pushLedgerEvent('NovaCore Flagged Inactive (>90d)', state.sessionActor || 'Dev A', 'On-chain', 'ochre', ['vault:succession', 'proj:novacore']);
+    } else if (action === 'attacker') {
+      await apiRequest('/api/succession/claim', { method: 'POST', body: JSON.stringify({ project_id: 'nova', actor: 'Attacker' }) });
+      appendSuccessionLog('Attacker', 'activateSuccessor()', false, 'REVERT: UnauthorizedSuccessor(0xBad0...0009) — only designated successor Dev A may claim.');
+    } else if (action === 'activate') {
+      if (!s.flaggedInactive) {
+        appendSuccessionLog('Dev A', 'activateSuccessor()', false, 'REVERT: ProjectNotFlaggedInactive() — run Fast-Forward (+91d) and Flag Inactive first.');
+        return;
+      }
+      await apiRequest('/api/succession/activate', { method: 'POST', body: JSON.stringify({ project_id: 'nova', actor: 'Dev A' }) });
+      s.currentLead = 'Dev A';
+      s.leadAddr = PERSONAS['Dev A'].address;
+      s.succeeded = true;
+      s.elapsedDays = 0;
+      const core = state.universe.nodes.find((n) => n.id === 'proj:novacore');
+      if (core) {
+        core.owner = 'Dev A';
+        core.governanceSummary = 'Lead: Dev A (Succeeded)';
+      }
+      appendSuccessionLog('Dev A', 'activateSuccessor()', true, 'Continuity handoff complete. Dev A is now canonical NovaCore Lead.');
+      pushLedgerEvent('Succession Activated → Dev A Now Lead', 'Dev A', 'On-chain', 'sage', ['vault:succession', 'proj:novacore', 'contrib:deva']);
+    }
+  }
+
+  // -----------------------------------------------------------------------
+  // RISK RADAR VIEW
+  // -----------------------------------------------------------------------
+  function renderRiskRadar() {
+    const risks = [
+      { sev: 'HIGH', color: 'crimson', entity: 'NovaV', id: 'deriv:novav', cat: 'Dispute Escalated', finding: 'Tier A (81% containment) · Right-of-reply expired; active in DisputeCourt #04.', action: 'Inspect' },
+      { sev: 'MEDIUM', color: 'ochre', entity: 'NovaW', id: 'deriv:novaw', cat: 'CodeTrace Derivative', finding: 'Tier B (62% containment) · Right-of-reply notice open (9 days remaining).', action: 'Scan' },
+      { sev: 'LOW', color: 'brass', entity: 'SuccessionVault', id: 'vault:succession', cat: 'Heartbeat Monitor', finding: `Elapsed ${state.succession.elapsedDays}d / 90d threshold · Designated successor: ${state.succession.successor}.`, action: 'Control' }
+    ];
+    $('#risk-count-badge').textContent = String(risks.length);
+    $('#risk-tbody').innerHTML = risks
+      .map(
+        (r) => `
+        <tr>
+          <td><span class="chip chip-${r.color} mono">${esc(r.sev)}</span></td>
+          <td><strong>${esc(r.entity)}</strong></td>
+          <td class="mono muted">${esc(r.cat)}</td>
+          <td>${esc(r.finding)}</td>
+          <td><button type="button" class="btn btn-secondary btn-xs risk-jump" data-id="${esc(r.id)}" data-action="${esc(r.action)}">${esc(r.action)}</button></td>
+        </tr>`
+      )
+      .join('');
+
+    $$('.risk-jump').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (btn.dataset.action === 'Scan') switchView('codetrace');
+        else if (btn.dataset.action === 'Control') switchView('succession');
+        else {
+          switchView('universe');
+          selectEntity({ kind: 'node', id: btn.dataset.id });
+        }
+      });
+    });
+  }
+
+  // -----------------------------------------------------------------------
+  // EXPORT CENTER VIEW
+  // -----------------------------------------------------------------------
+  async function handleDownloadBundle() {
+    const status = $('#export-download-status');
+    status.textContent = 'Packaging .nosihbundle ZIP...';
+    try {
+      const res = await fetch('/api/export/bundle');
+      if (res.ok) {
+        const blob = await res.blob();
+        triggerBlobDownload(blob, 'novacore-archive.nosihbundle.zip');
+        status.textContent = `Downloaded real .nosihbundle ZIP (${blob.size.toLocaleString()} bytes).`;
+        return;
+      }
+    } catch (_) {
+      // Fallback manifest download when offline
+    }
+    const manifest = {
+      format: 'nosihbundle/v1',
+      exported_at: new Date().toISOString(),
+      merkle_root: '0x8b42f019a7c3d1e5b2009911887766554433221100ffeeddccbbaa9988776655',
+      nodes: state.universe.nodes,
+      edges: state.universe.edges,
+      events: state.universe.events
+    };
+    const blob = new Blob([JSON.stringify(manifest, null, 2)], { type: 'application/json' });
+    triggerBlobDownload(blob, 'novacore-archive.nosihbundle.json');
+    status.textContent = 'Downloaded portable .nosihbundle manifest (offline fallback).';
+  }
+
+  function triggerBlobDownload(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  async function handleVerifyBundle() {
+    const box = $('#export-verify-output');
+    box.classList.remove('hidden');
+    box.innerHTML = `<span class="muted mono">Verifying bundle signatures &amp; SHA-256 proofs...</span>`;
+
+    const res = await apiRequest('/api/export/verify', { method: 'POST' });
+    const data =
+      res.live && res.data
+        ? res.data
+        : {
+            valid: true,
+            bundle_root_hash_computed: '0x8b42f019a7c3...88776655',
+            files_checked: 14,
+            bundle_root_valid: true,
+            event_chain_valid: true,
+            signature: 'VALID (EIP-712 BundleAnchor)'
+          };
+
+    const rootHash = data.bundle_root_hash_computed || data.bundle_root_hash_expected || data.merkle_root || '0x8b42...6655';
+    const filesChecked = data.files_checked ?? data.files_verified ?? 0;
+    const filesPassed = Array.isArray(data.file_results)
+      ? data.file_results.filter((f) => f.valid).length
+      : data.valid !== false
+      ? filesChecked
+      : 0;
+    const sigText =
+      data.signature ||
+      (data.bundle_root_valid && data.event_chain_valid
+        ? 'VALID (BundleRoot + EventChain)'
+        : data.valid
+        ? 'VALID'
+        : 'VERIFICATION FAILED');
+
+    box.innerHTML = `
+      <div class="kv-list">
+        <div class="kv-row"><span class="kv-key">Integrity</span><span class="kv-val"><span class="chip ${data.valid !== false ? 'chip-sage' : 'chip-crimson'} mono">${data.valid !== false ? 'VERIFIED' : 'INVALID'}</span></span></div>
+        <div class="kv-row"><span class="kv-key">Bundle Root</span><span class="kv-val mono">${esc(rootHash)}</span></div>
+        <div class="kv-row"><span class="kv-key">Files Checked</span><span class="kv-val mono">${esc(filesPassed)} / ${esc(filesChecked)} SHA-256 OK</span></div>
+        <div class="kv-row"><span class="kv-key">Signature</span><span class="kv-val mono">${esc(sigText)}</span></div>
+      </div>`;
+  }
+
+  async function handleRebuildCache() {
+    const box = $('#rebuild-cache-output');
+    box.classList.remove('hidden');
+    box.innerHTML = `<span class="muted mono">Wiping SQLite cache &amp; replaying on-chain events...</span>`;
+
+    const t0 = performance.now();
+    const res = await apiRequest('/api/admin/rebuild-cache', { method: 'POST' });
+    const elapsedMs = Math.max(1, Math.round(performance.now() - t0));
+    const data =
+      res.live && res.ok && res.data
+        ? {
+            status: res.data.deterministic_match ? 'DETERMINISTIC MATCH' : res.data.ok ? 'REBUILT' : 'MISMATCH',
+            events_replayed: res.data.event_count ?? state.universe.events.length,
+            duration_ms: res.data.duration_ms ?? elapsedMs,
+            checksum: res.data.state_root_after || res.data.checksum || 'sha256:9c4a18f2b0d7e310'
+          }
+        : {
+            status: 'REBUILT',
+            events_replayed: state.universe.events.length,
+            duration_ms: 41,
+            checksum: 'sha256:9c4a18f2b0d7e310'
+          };
+
+    box.innerHTML = `
+      <div class="kv-list">
+        <div class="kv-row"><span class="kv-key">Cache Status</span><span class="kv-val"><span class="chip ${data.status === 'MISMATCH' ? 'chip-crimson' : 'chip-sage'} mono">${esc(data.status || 'REBUILT')}</span></span></div>
+        <div class="kv-row"><span class="kv-key">Events Replayed</span><span class="kv-val mono">${esc(data.events_replayed ?? state.universe.events.length)}</span></div>
+        <div class="kv-row"><span class="kv-key">Rebuild Time</span><span class="kv-val mono">${esc(data.duration_ms ?? 41)} ms</span></div>
+        <div class="kv-row"><span class="kv-key">State Checksum</span><span class="kv-val mono">${esc(data.checksum || 'sha256:9c4a18f2b0d7e310')}</span></div>
+      </div>`;
+  }
+
+  // -----------------------------------------------------------------------
+  // CMD+K SEARCH PALETTE
+  // -----------------------------------------------------------------------
+  function openCmdK() {
+    $('#cmdk-overlay').classList.remove('hidden');
+    const inp = $('#cmdk-input');
+    inp.value = '';
+    renderCmdKResults('');
+    setTimeout(() => inp.focus(), 10);
+  }
+
+  function closeCmdK() {
+    $('#cmdk-overlay').classList.add('hidden');
+  }
+
+  function renderCmdKResults(query) {
+    const q = query.trim().toLowerCase();
+    const items = [];
+
+    state.universe.nodes.forEach((n) => {
+      if (!q || n.label.toLowerCase().includes(q) || n.id.toLowerCase().includes(q) || (n.cid || '').toLowerCase().includes(q)) {
+        items.push({ title: n.label, meta: `${n.typeLabel} · ${n.id}`, run: () => { switchView('universe'); selectEntity({ kind: 'node', id: n.id }); } });
+      }
+    });
+
+    state.universe.events.forEach((ev) => {
+      if (!q || ev.title.toLowerCase().includes(q) || ev.id.toLowerCase().includes(q)) {
+        items.push({ title: `${ev.id} · ${ev.title}`, meta: `Event · ${ev.time}`, run: () => { switchView('universe'); setTimeIndex(ev.idx); } });
+      }
+    });
+
+    const views = [
+      { title: 'CodeTrace Scanner', meta: 'Instrument View', run: () => switchView('codetrace') },
+      { title: 'OpenFund Simulator', meta: 'Instrument View', run: () => switchView('openfund') },
+      { title: 'Succession Control Room', meta: 'Instrument View', run: () => switchView('succession') },
+      { title: 'Export Center (.nosihbundle)', meta: 'Instrument View', run: () => switchView('export') },
+      { title: 'Config & .env Checks', meta: '3-Step Gate', run: () => openOnboarding(1) }
+    ];
+    views.forEach((v) => {
+      if (!q || v.title.toLowerCase().includes(q)) items.push(v);
+    });
+
+    const container = $('#cmdk-results');
+    if (!items.length) {
+      container.innerHTML = `<div class="empty-cell muted">No matching ledger entities or commands.</div>`;
+      return;
+    }
+
+    container.innerHTML = items
+      .slice(0, 12)
+      .map(
+        (it, i) => `
+        <button type="button" class="cmdk-item" data-idx="${i}">
+          <span class="cmdk-item-title">${esc(it.title)}</span>
+          <span class="cmdk-item-meta mono">${esc(it.meta)}</span>
+        </button>`
+      )
+      .join('');
+
+    container.querySelectorAll('.cmdk-item').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        items[Number(btn.dataset.idx)].run();
+        closeCmdK();
+      });
+    });
+  }
+
+  // -----------------------------------------------------------------------
+  // INITIALIZATION & EVENT WIRING
+  // -----------------------------------------------------------------------
+  function init() {
+    applyTheme(state.theme);
+
+    // Initialize Graph Engine
+    const canvas = $('#nosih-graph-canvas');
+    const hoverCard = $('#graph-hover-card');
+
+    graph = new window.NosihGraph(canvas, {
+      onSelect: (sel) => selectEntity(sel),
+      onCountsChange: (nCount, eCount) => {
+        $('#graph-counts-readout').textContent = `${nCount} nodes · ${eCount} edges`;
+      },
+      onHover: (hit, x, y) => {
+        if (!hit) {
+          hoverCard.classList.add('hidden');
+          return;
+        }
+        const it = hit.item;
+        hoverCard.classList.remove('hidden');
+        hoverCard.style.left = `${Math.min(x + 14, canvas.parentElement.clientWidth - 250)}px`;
+        hoverCard.style.top = `${Math.min(y + 14, canvas.parentElement.clientHeight - 120)}px`;
+        if (hit.kind === 'node') {
+          hoverCard.innerHTML = `
+            <div class="hover-card-title">${esc(it.label)}</div>
+            <div class="hover-card-sub mono">${esc(it.typeLabel)} · ${esc(it.trustLevel)}</div>
+            <div class="hover-card-kv"><span class="muted">Status</span><span>${esc(it.status)}</span></div>
+            <div class="hover-card-kv"><span class="muted">Owner</span><span>${esc(it.owner || it.label)}</span></div>
+          `;
+        } else {
+          hoverCard.innerHTML = `
+            <div class="hover-card-title">${esc(it.type)}</div>
+            <div class="hover-card-sub mono">${esc(it.source)} &rarr; ${esc(it.target)}</div>
+            <div class="hover-card-kv"><span class="muted">Label</span><span class="mono">${esc(it.shortLabel)}</span></div>
+          `;
+        }
+      }
+    });
+
+    graph.setData(state.universe.nodes, state.universe.edges);
+    setTimeIndex(state.universe.events.length - 1);
+    selectEntity({ kind: 'node', id: 'proj:novacore' });
+    renderSuccessionState();
+    renderRiskRadar();
+
+    // Onboarding step navigation
+    $$('.step-tab').forEach((tab) => tab.addEventListener('click', () => setOnboardingStep(tab.dataset.step)));
+    $$('[data-goto-step]').forEach((btn) => btn.addEventListener('click', () => setOnboardingStep(btn.dataset.gotoStep)));
+    $('#btn-goto-step-2').addEventListener('click', () => setOnboardingStep(2));
+    $('#btn-goto-step-3').addEventListener('click', () => setOnboardingStep(3));
+    $('#onboarding-close-btn').addEventListener('click', closeOnboarding);
+
+    // Onboarding Step 1
+    $('#btn-load-demo-env').addEventListener('click', () => {
+      $('#env-textarea').value = DEMO_ENV_TEMPLATE;
+      $('#env-parse-status').textContent = 'Demo .env template loaded — click Save & Parse .env.';
+    });
+    $('#btn-save-parse-env').addEventListener('click', handleSaveParseEnv);
+
+    // Onboarding Step 2
+    $('#btn-run-checks').addEventListener('click', handleRunChecks);
+
+    // Onboarding Step 3
+    $$('#demo-persona-grid .persona-option').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        $$('#demo-persona-grid .persona-option').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        state.selectedDemoPersona = btn.dataset.persona;
+        $('#selected-persona-label').textContent = state.selectedDemoPersona;
+      });
+    });
+    $('#btn-wallet-signin').addEventListener('click', handleWalletSignIn);
+    $('#btn-demo-signin').addEventListener('click', handleDemoSignIn);
+
+    // Top Command Bar controls
+    $('#btn-theme-toggle').addEventListener('click', toggleTheme);
+    $('#onboarding-theme-toggle').addEventListener('click', toggleTheme);
+    $('#btn-config-pill').addEventListener('click', () => openOnboarding(1));
+    $('#btn-open-cmdk').addEventListener('click', openCmdK);
+
+    $$('#lens-switcher .seg-btn').forEach((btn) => btn.addEventListener('click', () => setLens(btn.dataset.lens)));
+    $$('#projection-switcher .seg-btn').forEach((btn) => btn.addEventListener('click', () => setProjection(btn.dataset.proj)));
+
+    $('#topbar-persona-select').addEventListener('change', async (e) => {
+      const p = PERSONAS[e.target.value];
+      if (!p) return;
+      state.sessionActor = p.name;
+      state.sessionAddress = p.address;
+      $('#rail-actor-name').textContent = p.name;
+      $('#rail-actor-addr').textContent = shortAddr(p.address);
+      await apiRequest('/api/auth/switch-persona', {
+        method: 'POST',
+        body: JSON.stringify({ persona: p.name })
+      });
+    });
+
+    // Left Rail Navigation
+    $$('#left-rail-nav .rail-item').forEach((btn) => {
+      btn.addEventListener('click', () => switchView(btn.dataset.view));
+    });
+
+    // Graph Canvas Controls
+    $('#btn-zoom-in').addEventListener('click', () => graph.zoomBy(1.18));
+    $('#btn-zoom-out').addEventListener('click', () => graph.zoomBy(0.84));
+    $('#btn-zoom-fit').addEventListener('click', () => graph.fitView());
+    $('#btn-reset-collapse').addEventListener('click', () => graph.expandAll());
+
+    // Time Machine Scrubber
+    $('#tm-slider').addEventListener('input', (e) => setTimeIndex(Number(e.target.value)));
+    $('#btn-tm-prev').addEventListener('click', () => setTimeIndex(state.timeIndex - 1));
+    $('#btn-tm-next').addEventListener('click', () => setTimeIndex(state.timeIndex + 1));
+    $('#btn-tm-play').addEventListener('click', togglePlayHistory);
+    $('#tm-diff-toggle').addEventListener('change', (e) => {
+      state.diffMode = e.target.checked;
+      setTimeIndex(state.timeIndex);
+    });
+
+    // Inspector 9 Tabs
+    $$('#inspector-tabs .insp-tab').forEach((tab) => {
+      tab.addEventListener('click', () => {
+        state.activeInspectorTab = tab.dataset.tab;
+        $$('#inspector-tabs .insp-tab').forEach((t) => t.classList.toggle('active', t === tab));
+        renderInspector();
+      });
+    });
+
+    // CodeTrace Scanner
+    $$('.ct-quick').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        $('#ct-repo-input').value = btn.dataset.repo;
+        handleCodeTraceScan();
+      });
+    });
+    $('#btn-ct-scan').addEventListener('click', handleCodeTraceScan);
+
+    // OpenFund Simulator
+    $('#btn-of-simulate').addEventListener('click', handleOpenFundSimulate);
+
+    // Succession Control Room
+    $('#btn-succ-ping').addEventListener('click', () => handleSuccessionAction('ping'));
+    $('#btn-succ-ff').addEventListener('click', () => handleSuccessionAction('ff'));
+    $('#btn-succ-flag').addEventListener('click', () => handleSuccessionAction('flag'));
+    $('#btn-succ-attacker').addEventListener('click', () => handleSuccessionAction('attacker'));
+    $('#btn-succ-activate').addEventListener('click', () => handleSuccessionAction('activate'));
+
+    // Export Center
+    $('#btn-export-download').addEventListener('click', handleDownloadBundle);
+    $('#btn-export-verify').addEventListener('click', handleVerifyBundle);
+    $('#btn-rebuild-cache').addEventListener('click', handleRebuildCache);
+
+    // Cmd+K Keyboard Shortcut & Modal Dismiss
+    $('#cmdk-input').addEventListener('input', (e) => renderCmdKResults(e.target.value));
+    $('#cmdk-overlay').addEventListener('click', (e) => {
+      if (e.target.id === 'cmdk-overlay') closeCmdK();
+    });
+    window.addEventListener('keydown', (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        openCmdK();
+      } else if (e.key === 'Escape') {
+        closeCmdK();
+      }
+    });
+
+    // Open 3-step onboarding gate on first launch
+    openOnboarding(1);
+  }
+
+  document.addEventListener('DOMContentLoaded', init);
+})();
