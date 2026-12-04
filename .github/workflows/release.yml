@@ -1,11 +1,7 @@
-
 name: Release
 
 on:
   push:
-    branches:
-      - main
-      - master
     tags:
       - "v*"
   workflow_dispatch:
@@ -21,41 +17,105 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  build:
-    name: Build (${{ matrix.name }})
-    runs-on: ${{ matrix.os }}
+  build-macos:
+    name: Build (macos-universal)
+    runs-on: macos-15
 
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: macos-arm64
-            os: macos-15
-            target: aarch64-apple-darwin
-            asset_name: nosih-macos-arm64
-            app_zip: Nosih-macos-arm64.app.zip
-            dmg_name: Nosih-macos-arm64.dmg
-            is_macos: true
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-          - name: macos-x64
-            os: macos-15-intel
-            target: x86_64-apple-darwin
-            asset_name: nosih-macos-x86_64
-            app_zip: Nosih-macos-x86_64.app.zip
-            dmg_name: Nosih-macos-x86_64.dmg
-            is_macos: true
+      - name: Install Rust toolchains (arm64 & x64)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
 
-          - name: linux-x64
-            os: ubuntu-latest
-            target: x86_64-unknown-linux-gnu
-            asset_name: nosih-linux-x86_64
-            is_macos: false
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: macos-arm64-x64
 
-          - name: windows-x64
-            os: windows-latest
-            target: x86_64-pc-windows-msvc
-            asset_name: nosih-windows-x86_64
-            is_macos: false
+      - name: Build nosih release binaries (arm64 & x64)
+        run: |
+          cargo build --release --bin nosih --target aarch64-apple-darwin
+          cargo build --release --bin nosih --target x86_64-apple-darwin
+
+      - name: Package macOS bundles (.dmg, .app.zip, .tar.gz)
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          mkdir -p dist
+          chmod +x ./scripts/build-macos-app.sh
+
+          package_arch() {
+            local arch_label="$1"
+            local rust_target="$2"
+            local asset_name="$3"
+            local app_zip="$4"
+            local dmg_name="$5"
+            local vol_name="$6"
+
+            ./scripts/build-macos-app.sh \
+              --binary "target/${rust_target}/release/nosih" \
+              --output-dir dist \
+              --zip-name "${app_zip}"
+
+            local dmg_created=false
+            for attempt in 1 2 3; do
+              if hdiutil create \
+                -volname "${vol_name}" \
+                -srcfolder dist/Nosih.app \
+                -ov \
+                -format UDZO \
+                "dist/${dmg_name}"; then
+                dmg_created=true
+                break
+              fi
+
+              echo "[${arch_label}] hdiutil retry ${attempt}..."
+              sleep 3
+            done
+
+            if [ "${dmg_created}" != "true" ]; then
+              echo "Failed to create ${dmg_name} after 3 attempts"
+              exit 1
+            fi
+
+            rm -rf dist/Nosih.app
+
+            tar -czf "dist/${asset_name}.tar.gz" \
+              -C "target/${rust_target}/release" nosih
+          }
+
+          package_arch \
+            "macos-arm64" \
+            "aarch64-apple-darwin" \
+            "nosih-macos-arm64" \
+            "Nosih-macos-arm64.app.zip" \
+            "Nosih-macos-arm64.dmg" \
+            "Nosih (Apple Silicon)"
+
+          package_arch \
+            "macos-x64" \
+            "x86_64-apple-darwin" \
+            "nosih-macos-x86_64" \
+            "Nosih-macos-x86_64.app.zip" \
+            "Nosih-macos-x86_64.dmg" \
+            "Nosih (Intel)"
+
+          ls -lh dist/
+
+      - name: Upload macOS bundle artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: nosih-macos
+          path: dist/*
+          if-no-files-found: error
+
+  build-linux:
+    name: Build (linux-x64)
+    runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
@@ -64,75 +124,36 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.target }}
+          targets: x86_64-unknown-linux-gnu
 
       - name: Cache Cargo dependencies
         uses: Swatinem/rust-cache@v2
         with:
-          key: ${{ matrix.name }}-${{ matrix.target }}
+          key: linux-x64-x86_64-unknown-linux-gnu
 
       - name: Build nosih release binary
-        run: cargo build --release --bin nosih --target ${{ matrix.target }}
-
-      - name: Package macOS (.dmg, .app.zip, .tar.gz)
-        if: matrix.is_macos
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          mkdir -p dist
-
-          chmod +x ./scripts/build-macos-app.sh
-
-          ./scripts/build-macos-app.sh \
-            --binary "target/${{ matrix.target }}/release/nosih" \
-            --output-dir dist \
-            --zip-name "${{ matrix.app_zip }}"
-
-          DMG_CREATED=false
-
-          for attempt in 1 2 3; do
-            if hdiutil create \
-              -volname "Nosih" \
-              -srcfolder dist/Nosih.app \
-              -ov \
-              -format UDZO \
-              "dist/${{ matrix.dmg_name }}"; then
-              DMG_CREATED=true
-              break
-            fi
-
-            echo "hdiutil retry ${attempt}..."
-            sleep 3
-          done
-
-          if [ "$DMG_CREATED" != "true" ]; then
-            echo "Failed to create macOS DMG after 3 attempts"
-            exit 1
-          fi
-
-          rm -rf dist/Nosih.app
-
-          tar -czf "dist/${{ matrix.asset_name }}.tar.gz" \
-            -C "target/${{ matrix.target }}/release" nosih
-
-          ls -lh dist/
+        run: cargo build --release --bin nosih --target x86_64-unknown-linux-gnu
 
       - name: Package Linux (.deb, .tar.gz, standalone binary)
-        if: runner.os == 'Linux'
         shell: bash
         run: |
           set -euo pipefail
 
           mkdir -p dist
 
-          BIN_PATH="target/${{ matrix.target }}/release/nosih"
+          ASSET_NAME="nosih-linux-x86_64"
+          BIN_PATH="target/x86_64-unknown-linux-gnu/release/nosih"
+          PKG_VERSION="0.1.0"
 
-          cp "${BIN_PATH}" "dist/${{ matrix.asset_name }}"
-          chmod +x "dist/${{ matrix.asset_name }}"
+          if [[ "${GITHUB_REF_TYPE:-}" == "tag" && "${GITHUB_REF_NAME:-}" == v* ]]; then
+            PKG_VERSION="${GITHUB_REF_NAME#v}"
+          fi
 
-          tar -czf "dist/${{ matrix.asset_name }}.tar.gz" \
-            -C "target/${{ matrix.target }}/release" nosih
+          cp "${BIN_PATH}" "dist/${ASSET_NAME}"
+          chmod +x "dist/${ASSET_NAME}"
+
+          tar -czf "dist/${ASSET_NAME}.tar.gz" \
+            -C "target/x86_64-unknown-linux-gnu/release" nosih
 
           DEB_ROOT="$(mktemp -d)"
 
@@ -141,9 +162,9 @@ jobs:
           cp "${BIN_PATH}" "${DEB_ROOT}/usr/local/bin/nosih"
           chmod 0755 "${DEB_ROOT}/usr/local/bin/nosih"
 
-          cat > "${DEB_ROOT}/DEBIAN/control" << 'CTRL'
+          cat > "${DEB_ROOT}/DEBIAN/control" << CTRL
           Package: nosih
-          Version: 0.1.0
+          Version: ${PKG_VERSION}
           Section: devel
           Priority: optional
           Architecture: amd64
@@ -154,41 +175,69 @@ jobs:
           sed -i 's/^[[:space:]]*//' "${DEB_ROOT}/DEBIAN/control"
 
           dpkg-deb --build "${DEB_ROOT}" \
-            "dist/${{ matrix.asset_name }}.deb"
+            "dist/${ASSET_NAME}.deb"
 
           rm -rf "${DEB_ROOT}"
 
           ls -lh dist/
 
+      - name: Upload Linux bundle artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: nosih-linux-x64
+          path: dist/*
+          if-no-files-found: error
+
+  build-windows:
+    name: Build (windows-x64)
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: windows-x64-x86_64-pc-windows-msvc
+
+      - name: Build nosih release binary
+        run: cargo build --release --bin nosih --target x86_64-pc-windows-msvc
+
       - name: Package Windows (.exe and .zip)
-        if: runner.os == 'Windows'
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
 
+          $AssetName = "nosih-windows-x86_64"
+
           Copy-Item `
-            -Path "target/${{ matrix.target }}/release/nosih.exe" `
-            -Destination "dist/${{ matrix.asset_name }}.exe" `
+            -Path "target/x86_64-pc-windows-msvc/release/nosih.exe" `
+            -Destination "dist/${AssetName}.exe" `
             -Force
 
           Compress-Archive `
-            -Path "target/${{ matrix.target }}/release/nosih.exe" `
-            -DestinationPath "dist/${{ matrix.asset_name }}.zip" `
+            -Path "target/x86_64-pc-windows-msvc/release/nosih.exe" `
+            -DestinationPath "dist/${AssetName}.zip" `
             -Force
 
           Get-ChildItem dist/
 
-      - name: Upload platform bundle artifact
+      - name: Upload Windows bundle artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.asset_name }}
+          name: nosih-windows-x64
           path: dist/*
           if-no-files-found: error
 
   publish-release:
     name: Publish GitHub Release
-    needs: build
-    if: needs.build.result == 'success'
+    needs: [build-macos, build-linux, build-windows]
     runs-on: ubuntu-latest
 
     permissions:
