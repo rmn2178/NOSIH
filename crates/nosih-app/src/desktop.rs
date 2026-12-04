@@ -1,8 +1,9 @@
-//! Native desktop application shell for NOSIH powered by `tao` + `wry`.
+//! Native desktop application shell for NOSIH.
 //!
-//! Launches a true standalone OS window (WKWebView on macOS, WebView2 on Windows,
-//! WebKitGTK 4.1 on Linux) backed by an internal ephemeral-port Axum runtime so
-//! users never interact with a browser tab or `localhost` URL.
+//! - **macOS**: Native `WKWebView` window via `tao` + `wry` (zero external C dependencies)
+//! - **Windows**: Native `WebView2` window via `tao` + `wry` (zero external C dependencies)
+//! - **Linux**: Pure-Rust standalone frameless desktop app window (`--app` mode) with zero
+//!   GTK/GLib C build dependencies.
 
 use crate::routes;
 use crate::state::AppState;
@@ -13,16 +14,6 @@ use nosih_env::vault::{default_vault_path, load_encrypted_vault};
 use std::net::SocketAddr;
 use std::sync::mpsc;
 use std::thread;
-use tao::dpi::LogicalSize;
-use tao::event::{Event, StartCause, WindowEvent};
-use tao::event_loop::{ControlFlow, EventLoop};
-use tao::window::WindowBuilder;
-use wry::WebViewBuilder;
-
-#[cfg(target_os = "linux")]
-use tao::platform::unix::WindowExtUnix;
-#[cfg(target_os = "linux")]
-use wry::WebViewBuilderExtUnix;
 
 /// Loads the persisted encrypted `.env` vault if present on disk.
 pub fn load_initial_config() -> (NosihConfig, bool) {
@@ -63,8 +54,8 @@ pub fn is_headless_environment() -> bool {
 }
 
 /// Starts the internal embedded Axum runtime on an OS-assigned ephemeral loopback port
-/// (`127.0.0.1:0`) and opens the native NOSIH desktop window on the main OS thread.
-pub fn launch_native_app() -> Result<()> {
+/// (`127.0.0.1:0`) and returns the bound local URL.
+fn start_internal_runtime() -> Result<String> {
     let (addr_tx, addr_rx) = mpsc::channel::<Result<SocketAddr>>();
 
     thread::Builder::new()
@@ -114,8 +105,19 @@ pub fn launch_native_app() -> Result<()> {
     let bound_addr = addr_rx
         .recv()
         .context("Internal NOSIH runtime exited before binding")??;
-    let internal_url = format!("http://{}", bound_addr);
+    Ok(format!("http://{}", bound_addr))
+}
 
+/// Launches the standalone NOSIH native desktop window on macOS (WKWebView) and Windows (WebView2).
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+pub fn launch_native_app() -> Result<()> {
+    use tao::dpi::LogicalSize;
+    use tao::event::{Event, StartCause, WindowEvent};
+    use tao::event_loop::{ControlFlow, EventLoop};
+    use tao::window::WindowBuilder;
+    use wry::WebViewBuilder;
+
+    let internal_url = start_internal_runtime()?;
     tracing::info!("Launching native NOSIH desktop window");
 
     let event_loop = EventLoop::new();
@@ -126,24 +128,11 @@ pub fn launch_native_app() -> Result<()> {
         .build(&event_loop)
         .context("Failed to create native NOSIH application window")?;
 
-    let builder = WebViewBuilder::new()
+    let webview = WebViewBuilder::new()
         .with_url(&internal_url)
-        .with_background_color((14, 17, 22, 255));
-
-    #[cfg(not(target_os = "linux"))]
-    let webview = builder
+        .with_background_color((14, 17, 22, 255))
         .build(&window)
         .context("Failed to initialize native OS WebView")?;
-
-    #[cfg(target_os = "linux")]
-    let webview = {
-        let vbox = window
-            .default_vbox()
-            .ok_or_else(|| anyhow!("GTK window container unavailable"))?;
-        builder
-            .build_gtk(vbox)
-            .context("Failed to initialize WebKitGTK native WebView")?
-    };
 
     event_loop.run(move |event, _, control_flow| {
         let _ = (&window, &webview);
@@ -162,4 +151,45 @@ pub fn launch_native_app() -> Result<()> {
             _ => {}
         }
     });
+}
+
+/// Pure-Rust Linux desktop launcher: starts the ephemeral internal runtime
+/// and opens a standalone frameless `--app` window with zero C/GLib dependencies.
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+pub fn launch_native_app() -> Result<()> {
+    use std::process::Command;
+
+    let internal_url = start_internal_runtime()?;
+    let app_flag = format!("--app={internal_url}");
+
+    let candidates = [
+        "google-chrome",
+        "chromium",
+        "chromium-browser",
+        "brave-browser",
+        "microsoft-edge",
+    ];
+
+    let mut launched_child = None;
+    for bin in candidates {
+        if let Ok(child) = Command::new(bin)
+            .args([&app_flag, "--window-size=1380,860", "--class=NOSIH"])
+            .spawn()
+        {
+            tracing::info!("Launched NOSIH standalone app window via {bin}");
+            launched_child = Some(child);
+            break;
+        }
+    }
+
+    if let Some(mut child) = launched_child {
+        let _ = child.wait();
+        return Ok(());
+    }
+
+    let _ = Command::new("xdg-open").arg(&internal_url).spawn();
+    println!("NOSIH running in desktop mode. Press Ctrl+C to stop.");
+    loop {
+        thread::sleep(std::time::Duration::from_secs(3600));
+    }
 }
