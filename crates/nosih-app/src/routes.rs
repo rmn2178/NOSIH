@@ -2,6 +2,7 @@
 
 use crate::assets::serve_embedded_asset;
 use crate::state::{resolve_demo_persona, AppState, AuthSession};
+use crate::sync;
 use axum::body::Bytes;
 use axum::extract::{Path as AxumPath, Query, State};
 use axum::http::{header, StatusCode};
@@ -10,11 +11,15 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::Utc;
 use nosih_codetrace::{scan_repository, ReuseTier};
-use nosih_core::archaeology::{build_evidence_report_md, seed_archaeology_snapshot, simulate_counterfactual};
-use nosih_core::attribution::{compute_inherited_credit, split_revenue_bps};
+use nosih_core::archaeology::{
+    build_evidence_report_md, seed_archaeology_snapshot, simulate_counterfactual,
+};
+use nosih_core::attribution::{
+    build_merkle_distribution, compute_inherited_credit, split_revenue_bps,
+};
 use nosih_core::graph::{diff_states, fold_events_until};
 use nosih_core::risk::compute_risk_radar;
-use nosih_core::types::{EventEnvelope, EventSource, EventType, NodeType, TrustLevel};
+use nosih_core::types::{EventEnvelope, EventSource, EventType, NodeType, TrustLevel, TxStatus};
 use nosih_env::checker::run_all_checks;
 use nosih_env::config::NosihConfig;
 use nosih_env::parser::parse_env_blob;
@@ -53,9 +58,112 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/api/archaeology/report", get(get_archaeology_report))
         .route("/api/registry/project", post(post_registry_project))
         .route("/api/registry/fork", post(post_registry_fork))
+        .route("/api/tx/verify", post(post_tx_verify))
+        .route("/api/chain/sync", post(post_chain_sync))
         .fallback(serve_embedded_asset)
         .layer(CorsLayer::permissive())
         .with_state(state)
+}
+
+/// Verified transaction provenance resolved against the configured EVM RPC (or simulated locally).
+struct ResolvedTxProvenance {
+    source: EventSource,
+    tx_status: TxStatus,
+    tx_hash: Option<String>,
+    block_number: Option<u64>,
+    chain_id: Option<u64>,
+    contract_address: Option<String>,
+    trust_level: TrustLevel,
+    receipt: Option<sync::TxReceiptInfo>,
+    warning: Option<String>,
+}
+
+/// Resolves an optional client-submitted `tx_hash` via `sync::verify_tx_receipt`.
+///
+/// Never fabricates a transaction hash: if no `tx_hash` was submitted, or if the receipt is not
+/// confirmed on-chain (`TxStatus::Confirmed`), the event remains `EventSource::Simulated`.
+async fn resolve_tx_provenance(
+    state: &Arc<AppState>,
+    tx_hash: Option<&str>,
+    default_sim_trust: TrustLevel,
+) -> ResolvedTxProvenance {
+    let cleaned = tx_hash.map(|s| s.trim()).filter(|s| !s.is_empty());
+    let Some(hash) = cleaned else {
+        return ResolvedTxProvenance {
+            source: EventSource::Simulated,
+            tx_status: TxStatus::Simulated,
+            tx_hash: None,
+            block_number: None,
+            chain_id: None,
+            contract_address: None,
+            trust_level: default_sim_trust,
+            receipt: None,
+            warning: None,
+        };
+    };
+
+    let rpc_url = state.config.read().await.blockchain.rpc_url.clone();
+    let Some(rpc) = rpc_url.filter(|s| !s.trim().is_empty()) else {
+        return ResolvedTxProvenance {
+            source: EventSource::Simulated,
+            tx_status: TxStatus::Submitted,
+            tx_hash: Some(hash.to_string()),
+            block_number: None,
+            chain_id: None,
+            contract_address: None,
+            trust_level: default_sim_trust,
+            receipt: None,
+            warning: Some(
+                "No EVM_RPC_URL configured; transaction receipt could not be verified on-chain."
+                    .to_string(),
+            ),
+        };
+    };
+
+    match sync::verify_tx_receipt(&rpc, hash).await {
+        Ok(info) => {
+            if info.status == TxStatus::Confirmed {
+                ResolvedTxProvenance {
+                    source: EventSource::OnChain,
+                    tx_status: TxStatus::Confirmed,
+                    tx_hash: Some(info.tx_hash.clone()),
+                    block_number: info.block_number,
+                    chain_id: info.chain_id,
+                    contract_address: info.contract_address.clone(),
+                    trust_level: TrustLevel::L5,
+                    receipt: Some(info),
+                    warning: None,
+                }
+            } else {
+                let status = info.status;
+                ResolvedTxProvenance {
+                    source: EventSource::Simulated,
+                    tx_status: status,
+                    tx_hash: Some(info.tx_hash.clone()),
+                    block_number: info.block_number,
+                    chain_id: info.chain_id,
+                    contract_address: info.contract_address.clone(),
+                    trust_level: default_sim_trust,
+                    receipt: Some(info),
+                    warning: Some(format!(
+                        "Transaction {} has status {:?}; only confirmed receipts are marked on_chain.",
+                        hash, status
+                    )),
+                }
+            }
+        }
+        Err(err) => ResolvedTxProvenance {
+            source: EventSource::Simulated,
+            tx_status: TxStatus::Failed,
+            tx_hash: None,
+            block_number: None,
+            chain_id: None,
+            contract_address: None,
+            trust_level: default_sim_trust,
+            receipt: None,
+            warning: Some(format!("Receipt verification failed: {}", err)),
+        },
+    }
 }
 
 /// `GET /api/status`
@@ -69,6 +177,7 @@ async fn get_status(State(state): State<Arc<AppState>>) -> Json<Value> {
     let checks_passed = *state.checks_passed.read().await;
     let signed_in = *state.signed_in.read().await;
     let event_count = state.events.read().await.len();
+    let last_synced_block = *state.last_synced_block.read().await;
 
     Json(json!({
         "stage": stage,
@@ -82,7 +191,8 @@ async fn get_status(State(state): State<Arc<AppState>>) -> Json<Value> {
         "auth": auth,
         "clock_offset_secs": clock_offset_secs,
         "clock_offset_days": clock_offset_secs / 86_400,
-        "event_count": event_count
+        "event_count": event_count,
+        "last_synced_block": last_synced_block
     }))
 }
 
@@ -419,6 +529,10 @@ async fn post_codetrace_scan(
             actor_id: actor.clone(),
             subject_id: subject_id.clone(),
             tx_hash: None,
+            block_number: None,
+            chain_id: None,
+            contract_address: None,
+            tx_status: TxStatus::Simulated,
             cid: Some(format!("bafy{}", &finding.evidence_hash[..24])),
             summary: finding.summary.clone(),
             payload: json!({
@@ -453,6 +567,10 @@ async fn post_codetrace_scan(
                 actor_id: actor,
                 subject_id: subject_id.clone(),
                 tx_hash: None,
+                block_number: None,
+                chain_id: None,
+                contract_address: None,
+                tx_status: TxStatus::Simulated,
                 cid: Some(format!("bafy{}", &finding.evidence_hash[..24])),
                 summary: format!(
                     "ReuseDetected ({}): {} -> {} ({:.0}% containment)",
@@ -496,6 +614,8 @@ struct OpenFundSimulateRequest {
     amount: u64,
     #[serde(default = "default_currency")]
     currency: String,
+    #[serde(default)]
+    tx_hash: Option<String>,
 }
 
 fn default_revenue_amount() -> u64 {
@@ -564,6 +684,8 @@ async fn post_openfund_simulate(
         });
 
     let split = split_revenue_bps(req.amount, share_bps, &weights);
+    let merkle_distribution = build_merkle_distribution(&split.allocations);
+    let prov = resolve_tx_provenance(&state, req.tx_hash.as_deref(), TrustLevel::L3).await;
     let now_ts = state.effective_now_ts().await;
     let actor = state.auth.read().await.persona.clone();
     let rev_id = format!("rev-{}-{}", pid, &Uuid::new_v4().to_string()[..6]);
@@ -586,11 +708,15 @@ async fn post_openfund_simulate(
             seq: 0,
             timestamp: now_ts,
             event_type: EventType::RevenueRecorded,
-            source: EventSource::Simulated,
-            trust_level: TrustLevel::L4,
+            source: prov.source,
+            trust_level: prov.trust_level,
             actor_id: actor.clone(),
             subject_id: pid.clone(),
-            tx_hash: Some(format!("0x{:064x}", now_ts as u128)),
+            tx_hash: prov.tx_hash.clone(),
+            block_number: prov.block_number,
+            chain_id: prov.chain_id,
+            contract_address: prov.contract_address.clone(),
+            tx_status: prov.tx_status,
             cid: None,
             summary: format!(
                 "RevenueReported: {} {} gross on {} ({}% upstream pledge)",
@@ -605,6 +731,7 @@ async fn post_openfund_simulate(
                 "gross_amount": req.amount,
                 "upstream_share_bps": share_bps,
                 "distributed_amount": split.distributable_pool,
+                "merkle_root": merkle_distribution.root,
                 "allocations": allocations_json
             }),
         })
@@ -616,11 +743,15 @@ async fn post_openfund_simulate(
             seq: 0,
             timestamp: now_ts + 1,
             event_type: EventType::RevenueSplitExecuted,
-            source: EventSource::Simulated,
-            trust_level: TrustLevel::L5,
+            source: prov.source,
+            trust_level: prov.trust_level,
             actor_id: actor,
             subject_id: pid.clone(),
-            tx_hash: Some(format!("0x{:064x}", (now_ts + 1) as u128)),
+            tx_hash: prov.tx_hash.clone(),
+            block_number: prov.block_number,
+            chain_id: prov.chain_id,
+            contract_address: prov.contract_address.clone(),
+            tx_status: prov.tx_status,
             cid: None,
             summary: format!(
                 "DistributionExecuted: {} {} distributed from {} to {} upstream contributors",
@@ -635,6 +766,7 @@ async fn post_openfund_simulate(
                 "gross_amount": req.amount,
                 "upstream_share_bps": share_bps,
                 "distributed_amount": split.distributable_pool,
+                "merkle_root": merkle_distribution.root,
                 "allocations": allocations_json
             }),
         })
@@ -651,6 +783,11 @@ async fn post_openfund_simulate(
             "upstream_project_id": upstream_id,
             "currency": req.currency,
             "split": split,
+            "merkle_distribution": merkle_distribution,
+            "source": prov.source,
+            "tx_status": prov.tx_status,
+            "tx_receipt": prov.receipt,
+            "warning": prov.warning,
             "events": [recorded_event, dist_event],
             "state_root": updated_root
         })),
@@ -667,6 +804,20 @@ struct SuccessionActionRequest {
     days: Option<i64>,
     #[serde(default)]
     actor: Option<String>,
+    #[serde(default)]
+    tx_hash: Option<String>,
+}
+
+/// Checks whether `actor` matches any entry in `designated_successors` (case-insensitive,
+/// normalizing demo persona names like "Dev A" -> "dev-a").
+fn is_authorized_successor(actor: &str, designated_successors: &[String]) -> bool {
+    let raw_norm = normalize_subject_id(actor);
+    let persona_id = resolve_demo_persona(actor).id;
+    designated_successors.iter().any(|s| {
+        let s_norm = normalize_subject_id(s);
+        let s_persona = resolve_demo_persona(s).id;
+        s_norm == raw_norm || s_norm == persona_id || s_persona == persona_id
+    })
 }
 
 /// `POST /api/succession/action`
@@ -677,24 +828,29 @@ async fn post_succession_action(
     let pid = req.project_id.trim().to_lowercase();
     let action = req.action.trim().to_lowercase();
     let current_persona = match req.actor.clone() {
-        Some(actor) => actor,
-        None => state.auth.read().await.persona.clone(),
+        Some(actor) if !actor.trim().is_empty() => actor,
+        _ => state.auth.read().await.persona.clone(),
     };
     let now_ts = state.effective_now_ts().await;
 
     match action.as_str() {
         "ping" => {
+            let prov = resolve_tx_provenance(&state, req.tx_hash.as_deref(), TrustLevel::L3).await;
             let ev = state
                 .append_event(EventEnvelope {
                     id: format!("evt-hb-{}", &Uuid::new_v4().to_string()[..8]),
                     seq: 0,
                     timestamp: now_ts,
                     event_type: EventType::HeartbeatRecorded,
-                    source: EventSource::OnChain,
-                    trust_level: TrustLevel::L5,
+                    source: prov.source,
+                    trust_level: prov.trust_level,
                     actor_id: current_persona.clone(),
                     subject_id: pid.clone(),
-                    tx_hash: Some(format!("0x{:064x}", now_ts as u128)),
+                    tx_hash: prov.tx_hash,
+                    block_number: prov.block_number,
+                    chain_id: prov.chain_id,
+                    contract_address: prov.contract_address,
+                    tx_status: prov.tx_status,
                     cid: None,
                     summary: format!(
                         "Maintainer heartbeat ping recorded for {} by {}",
@@ -709,6 +865,9 @@ async fn post_succession_action(
                 Json(json!({
                     "ok": true,
                     "action": "ping",
+                    "tx_status": prov.tx_status,
+                    "tx_receipt": prov.receipt,
+                    "warning": prov.warning,
                     "event": ev
                 })),
             )
@@ -724,6 +883,18 @@ async fn post_succession_action(
             };
             let effective_ts = state.effective_now_ts().await;
 
+            // Advance local Anvil EVM time in sync when configured against localhost RPC
+            let rpc_url = state.config.read().await.blockchain.rpc_url.clone();
+            let (anvil_synced, anvil_sync_note) = match rpc_url {
+                Some(ref url) if !url.trim().is_empty() => {
+                    match sync::advance_anvil_time(url, delta_secs).await {
+                        Ok(synced) => (synced, None),
+                        Err(e) => (false, Some(e)),
+                    }
+                }
+                _ => (false, None),
+            };
+
             (
                 StatusCode::OK,
                 Json(json!({
@@ -732,23 +903,30 @@ async fn post_succession_action(
                     "added_days": days,
                     "clock_offset_secs": new_offset,
                     "clock_offset_days": new_offset / 86_400,
-                    "effective_ts": effective_ts
+                    "effective_ts": effective_ts,
+                    "anvil_synced": anvil_synced,
+                    "anvil_sync_note": anvil_sync_note
                 })),
             )
                 .into_response()
         }
         "flag_inactive" => {
+            let prov = resolve_tx_provenance(&state, req.tx_hash.as_deref(), TrustLevel::L3).await;
             let ev = state
                 .append_event(EventEnvelope {
                     id: format!("evt-inact-{}", &Uuid::new_v4().to_string()[..8]),
                     seq: 0,
                     timestamp: now_ts,
                     event_type: EventType::SuccessionTriggered,
-                    source: EventSource::OnChain,
-                    trust_level: TrustLevel::L5,
+                    source: prov.source,
+                    trust_level: prov.trust_level,
                     actor_id: current_persona,
                     subject_id: pid.clone(),
-                    tx_hash: Some(format!("0x{:064x}", now_ts as u128)),
+                    tx_hash: prov.tx_hash,
+                    block_number: prov.block_number,
+                    chain_id: prov.chain_id,
+                    contract_address: prov.contract_address,
+                    tx_status: prov.tx_status,
                     cid: None,
                     summary: format!(
                         "Primary maintainer flagged inactive on {}; succession window opened",
@@ -769,6 +947,9 @@ async fn post_succession_action(
                 Json(json!({
                     "ok": true,
                     "action": "flag_inactive",
+                    "tx_status": prov.tx_status,
+                    "tx_receipt": prov.receipt,
+                    "warning": prov.warning,
                     "event": ev
                 })),
             )
@@ -787,6 +968,10 @@ async fn post_succession_action(
                     actor_id: "attacker".to_string(),
                     subject_id: pid.clone(),
                     tx_hash: None,
+                    block_number: None,
+                    chain_id: None,
+                    contract_address: None,
+                    tx_status: TxStatus::Reverted,
                     cid: None,
                     summary: format!(
                         "REVERTED: Attacker succession claim on {} rejected with NotDesignatedSuccessor",
@@ -814,28 +999,92 @@ async fn post_succession_action(
                 .into_response()
         }
         "successor_claim" => {
+            // Verify actor is an authorized designated successor for this project
+            let events_snapshot = state.events.read().await.clone();
+            let graph_state = fold_events_until(&events_snapshot, None);
+            let designated_successors: Vec<String> = graph_state
+                .successions
+                .get(&pid)
+                .map(|p| p.designated_successors.clone())
+                .unwrap_or_default();
+
+            if !is_authorized_successor(&current_persona, &designated_successors) {
+                let rejected_ev = state
+                    .append_event(EventEnvelope {
+                        id: format!("evt-rej-{}", &Uuid::new_v4().to_string()[..8]),
+                        seq: 0,
+                        timestamp: now_ts,
+                        event_type: EventType::AttestationIssued,
+                        source: EventSource::Simulated,
+                        trust_level: TrustLevel::L4,
+                        actor_id: current_persona.clone(),
+                        subject_id: pid.clone(),
+                        tx_hash: None,
+                        block_number: None,
+                        chain_id: None,
+                        contract_address: None,
+                        tx_status: TxStatus::Reverted,
+                        cid: None,
+                        summary: format!(
+                            "REVERTED: Unauthorized succession claim on {} by {} (NotDesignatedSuccessor)",
+                            pid, current_persona
+                        ),
+                        payload: json!({
+                            "attestation_id": format!("att-rej-{}", &Uuid::new_v4().to_string()[..6]),
+                            "result": "reverted",
+                            "revert_reason": "NotDesignatedSuccessor",
+                            "actor": current_persona,
+                            "designated_successors": designated_successors
+                        }),
+                    })
+                    .await;
+
+                return (
+                    StatusCode::FORBIDDEN,
+                    Json(json!({
+                        "ok": false,
+                        "action": "successor_claim",
+                        "error": "NotDesignatedSuccessor",
+                        "message": format!(
+                            "Actor '{}' is not an authorized designated successor for '{}'.",
+                            current_persona, pid
+                        ),
+                        "designated_successors": designated_successors,
+                        "audit_event": rejected_ev
+                    })),
+                )
+                    .into_response();
+            }
+
+            let persona_info = resolve_demo_persona(&current_persona);
+            let prov = resolve_tx_provenance(&state, req.tx_hash.as_deref(), TrustLevel::L3).await;
+
             let completed_ev = state
                 .append_event(EventEnvelope {
                     id: format!("evt-succ-{}", &Uuid::new_v4().to_string()[..8]),
                     seq: 0,
                     timestamp: now_ts,
                     event_type: EventType::SuccessionCompleted,
-                    source: EventSource::OnChain,
-                    trust_level: TrustLevel::L5,
-                    actor_id: "dev-a".to_string(),
+                    source: prov.source,
+                    trust_level: prov.trust_level,
+                    actor_id: persona_info.id.clone(),
                     subject_id: pid.clone(),
-                    tx_hash: Some(format!("0x{:064x}", now_ts as u128)),
+                    tx_hash: prov.tx_hash.clone(),
+                    block_number: prov.block_number,
+                    chain_id: prov.chain_id,
+                    contract_address: prov.contract_address.clone(),
+                    tx_status: prov.tx_status,
                     cid: None,
                     summary: format!(
-                        "MaintainerActivated: Dev A claimed designated succession for {}",
-                        pid
+                        "MaintainerActivated: {} claimed designated succession for {}",
+                        persona_info.name, pid
                     ),
                     payload: json!({
                         "policy_id": format!("succ:{}", pid),
-                        "primary_maintainer_id": "dev-a",
-                        "designated_successors": ["dev-a", "dev-b"],
+                        "primary_maintainer_id": persona_info.id,
+                        "designated_successors": designated_successors,
                         "inactivity_threshold_days": 90,
-                        "activated_maintainer": "dev-a",
+                        "activated_maintainer": persona_info.id,
                         "event_alias": "MaintainerActivated"
                     }),
                 })
@@ -847,16 +1096,23 @@ async fn post_succession_action(
                     seq: 0,
                     timestamp: now_ts + 1,
                     event_type: EventType::MaintainerAppointed,
-                    source: EventSource::OnChain,
-                    trust_level: TrustLevel::L5,
-                    actor_id: "dev-a".to_string(),
+                    source: prov.source,
+                    trust_level: prov.trust_level,
+                    actor_id: persona_info.id.clone(),
                     subject_id: pid.clone(),
-                    tx_hash: Some(format!("0x{:064x}", (now_ts + 1) as u128)),
+                    tx_hash: prov.tx_hash.clone(),
+                    block_number: prov.block_number,
+                    chain_id: prov.chain_id,
+                    contract_address: prov.contract_address.clone(),
+                    tx_status: prov.tx_status,
                     cid: None,
-                    summary: format!("MaintainerActivated: Dev A appointed active lead maintainer of {}", pid),
+                    summary: format!(
+                        "MaintainerActivated: {} appointed active lead maintainer of {}",
+                        persona_info.name, pid
+                    ),
                     payload: json!({
-                        "maintainer_id": "dev-a",
-                        "maintainer_name": "Dev A"
+                        "maintainer_id": persona_info.id,
+                        "maintainer_name": persona_info.name
                     }),
                 })
                 .await;
@@ -866,7 +1122,10 @@ async fn post_succession_action(
                 Json(json!({
                     "ok": true,
                     "action": "successor_claim",
-                    "activated_maintainer": "Dev A",
+                    "activated_maintainer": persona_info.name,
+                    "tx_status": prov.tx_status,
+                    "tx_receipt": prov.receipt,
+                    "warning": prov.warning,
                     "events": [completed_ev, appointed_ev]
                 })),
             )
@@ -986,7 +1245,6 @@ fn normalize_subject_id(target: &str) -> String {
     }
 }
 
-
 #[derive(Debug, Deserialize, Default)]
 struct SuccessionAliasBody {
     #[serde(default = "default_parent_name")]
@@ -995,6 +1253,8 @@ struct SuccessionAliasBody {
     days: Option<i64>,
     #[serde(default)]
     actor: Option<String>,
+    #[serde(default)]
+    tx_hash: Option<String>,
 }
 
 async fn post_succession_ping(
@@ -1008,6 +1268,7 @@ async fn post_succession_ping(
             project_id: body.project_id,
             days: None,
             actor: body.actor,
+            tx_hash: body.tx_hash,
         }),
     )
     .await
@@ -1024,6 +1285,7 @@ async fn post_succession_fast_forward(
             project_id: body.project_id,
             days: body.days.or(Some(91)),
             actor: body.actor,
+            tx_hash: body.tx_hash,
         }),
     )
     .await
@@ -1040,6 +1302,7 @@ async fn post_succession_flag_inactive(
             project_id: body.project_id,
             days: None,
             actor: body.actor,
+            tx_hash: body.tx_hash,
         }),
     )
     .await
@@ -1065,6 +1328,7 @@ async fn post_succession_claim(
             project_id: body.project_id,
             days: None,
             actor: body.actor,
+            tx_hash: body.tx_hash,
         }),
     )
     .await
@@ -1081,11 +1345,11 @@ async fn post_succession_activate(
             project_id: body.project_id,
             days: None,
             actor: body.actor.or_else(|| Some("Dev A".to_string())),
+            tx_hash: body.tx_hash,
         }),
     )
     .await
 }
-
 
 /// `GET /api/export/attribution-pack` — generates ready-to-commit ATTRIBUTION.md & NOSIH_LINEAGE.json
 async fn get_export_attribution_pack(State(state): State<Arc<AppState>>) -> Json<Value> {
@@ -1131,7 +1395,6 @@ async fn get_export_attribution_pack(State(state): State<Arc<AppState>>) -> Json
     }))
 }
 
-
 /// `GET /api/archaeology/overview` — PS-BLK-03 Transaction Archaeology snapshot
 async fn get_archaeology_overview() -> Json<Value> {
     let snapshot = seed_archaeology_snapshot();
@@ -1172,7 +1435,6 @@ async fn get_archaeology_report() -> Json<Value> {
     }))
 }
 
-
 #[derive(Debug, Deserialize)]
 struct ContributorInput {
     name: String,
@@ -1192,6 +1454,10 @@ struct RegisterProjectRequest {
     inactivity_days: u32,
     #[serde(default)]
     contributors: Vec<ContributorInput>,
+    #[serde(default)]
+    idempotency_key: Option<String>,
+    #[serde(default)]
+    tx_hash: Option<String>,
 }
 
 fn default_repo_url() -> String {
@@ -1207,12 +1473,95 @@ fn default_inactivity_days() -> u32 {
     90
 }
 
+/// Validates a non-empty contributor attribution list: every contributor must have a non-empty
+/// name and strictly positive `weight_bps`, and total weights must sum to exactly `10_000` bps.
+fn validate_contributors(contributors: &[ContributorInput]) -> Result<(), String> {
+    if contributors.is_empty() {
+        return Ok(());
+    }
+    let mut sum_bps: u32 = 0;
+    for (idx, c) in contributors.iter().enumerate() {
+        if c.name.trim().is_empty() {
+            return Err(format!("Contributor at index {} has an empty name", idx));
+        }
+        if c.weight_bps == 0 {
+            return Err(format!(
+                "Contributor '{}' must have weight_bps > 0",
+                c.name.trim()
+            ));
+        }
+        sum_bps = sum_bps.saturating_add(c.weight_bps as u32);
+    }
+    if sum_bps != 10_000 {
+        return Err(format!(
+            "Contributor weights must sum to exactly 10000 bps (100%), got {} bps ({:.2}%)",
+            sum_bps,
+            sum_bps as f64 / 100.0
+        ));
+    }
+    Ok(())
+}
+
 /// `POST /api/registry/project` — interactively register an original OSS project, contributors & succession policy
 async fn post_registry_project(
     State(state): State<Arc<AppState>>,
     Json(req): Json<RegisterProjectRequest>,
-) -> Json<Value> {
+) -> Response {
+    // Idempotency replay check
+    let idem_cache_key = req
+        .idempotency_key
+        .as_deref()
+        .map(|k| k.trim())
+        .filter(|k| !k.is_empty())
+        .map(|k| format!("registry:project:{}", k));
+
+    if let Some(ref key) = idem_cache_key {
+        if let Some(cached) = state.idempotency_cache.read().await.get(key).cloned() {
+            return (StatusCode::OK, Json(cached)).into_response();
+        }
+    }
+
+    if req.name.trim().is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({
+                "ok": false,
+                "error": "InvalidProjectName",
+                "message": "Project name must not be empty."
+            })),
+        )
+            .into_response();
+    }
+
+    if let Err(msg) = validate_contributors(&req.contributors) {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({
+                "ok": false,
+                "error": "InvalidContributorWeights",
+                "message": msg
+            })),
+        )
+            .into_response();
+    }
+
     let pid = normalize_subject_id(&req.name);
+    let existing_events = state.events.read().await.clone();
+    let existing_graph = fold_events_until(&existing_events, None);
+    if existing_graph.nodes.contains_key(&pid) {
+        return (
+            StatusCode::CONFLICT,
+            Json(json!({
+                "ok": false,
+                "error": "DuplicateProject",
+                "project_id": pid,
+                "message": format!("Project '{}' is already registered.", pid)
+            })),
+        )
+            .into_response();
+    }
+
+    let prov = resolve_tx_provenance(&state, req.tx_hash.as_deref(), TrustLevel::L3).await;
     let now_ts = state.effective_now_ts().await;
     let actor = state.auth.read().await.persona.clone();
     let mut created_events = Vec::new();
@@ -1223,11 +1572,15 @@ async fn post_registry_project(
             seq: 0,
             timestamp: now_ts,
             event_type: EventType::ProjectRegistered,
-            source: EventSource::OnChain,
-            trust_level: TrustLevel::L5,
+            source: prov.source,
+            trust_level: prov.trust_level,
             actor_id: actor.clone(),
             subject_id: pid.clone(),
-            tx_hash: Some(format!("0x{:064x}", now_ts as u128)),
+            tx_hash: prov.tx_hash.clone(),
+            block_number: prov.block_number,
+            chain_id: prov.chain_id,
+            contract_address: prov.contract_address.clone(),
+            tx_status: prov.tx_status,
             cid: Some(format!("bafyproj{}", &Uuid::new_v4().to_string()[..12])),
             summary: format!("ProjectRegistered: {} ({})", req.name, req.license),
             payload: json!({
@@ -1241,10 +1594,22 @@ async fn post_registry_project(
 
     let contributors = if req.contributors.is_empty() {
         vec![
-            ContributorInput { name: "Developer A".to_string(), weight_bps: 4000 },
-            ContributorInput { name: "Developer B".to_string(), weight_bps: 2500 },
-            ContributorInput { name: "Developer C".to_string(), weight_bps: 2000 },
-            ContributorInput { name: "Developer D".to_string(), weight_bps: 1500 },
+            ContributorInput {
+                name: "Developer A".to_string(),
+                weight_bps: 4000,
+            },
+            ContributorInput {
+                name: "Developer B".to_string(),
+                weight_bps: 2500,
+            },
+            ContributorInput {
+                name: "Developer C".to_string(),
+                weight_bps: 2000,
+            },
+            ContributorInput {
+                name: "Developer D".to_string(),
+                weight_bps: 1500,
+            },
         ]
     } else {
         req.contributors
@@ -1258,13 +1623,22 @@ async fn post_registry_project(
                 seq: 0,
                 timestamp: now_ts + (idx as i64) + 1,
                 event_type: EventType::ContributorAdded,
-                source: EventSource::OnChain,
-                trust_level: TrustLevel::L4,
+                source: prov.source,
+                trust_level: prov.trust_level,
                 actor_id: actor.clone(),
                 subject_id: pid.clone(),
-                tx_hash: Some(format!("0x{:064x}", (now_ts + idx as i64 + 1) as u128)),
+                tx_hash: prov.tx_hash.clone(),
+                block_number: prov.block_number,
+                chain_id: prov.chain_id,
+                contract_address: prov.contract_address.clone(),
+                tx_status: prov.tx_status,
                 cid: None,
-                summary: format!("ContributorAdded: {} ({:.1}%) on {}", c.name, c.weight_bps as f64 / 100.0, req.name),
+                summary: format!(
+                    "ContributorAdded: {} ({:.1}%) on {}",
+                    c.name,
+                    c.weight_bps as f64 / 100.0,
+                    req.name
+                ),
                 payload: json!({
                     "contributor_id": cid,
                     "contributor_name": c.name,
@@ -1282,13 +1656,20 @@ async fn post_registry_project(
             seq: 0,
             timestamp: now_ts + (contributors.len() as i64) + 2,
             event_type: EventType::SuccessionPolicyCreated,
-            source: EventSource::OnChain,
-            trust_level: TrustLevel::L5,
+            source: prov.source,
+            trust_level: prov.trust_level,
             actor_id: actor.clone(),
             subject_id: pid.clone(),
-            tx_hash: Some(format!("0x{:064x}", (now_ts + 99) as u128)),
+            tx_hash: prov.tx_hash.clone(),
+            block_number: prov.block_number,
+            chain_id: prov.chain_id,
+            contract_address: prov.contract_address.clone(),
+            tx_status: prov.tx_status,
             cid: Some(format!("bafypol{}", &Uuid::new_v4().to_string()[..12])),
-            summary: format!("SuccessionPolicyCreated: {}d inactivity -> {}", req.inactivity_days, req.successor),
+            summary: format!(
+                "SuccessionPolicyCreated: {}d inactivity -> {}",
+                req.inactivity_days, req.successor
+            ),
             payload: json!({
                 "primary_maintainer_id": actor,
                 "designated_successors": [req.successor],
@@ -1301,12 +1682,26 @@ async fn post_registry_project(
     let all_events = state.events.read().await.clone();
     let root_hash = fold_events_until(&all_events, None).state_root();
 
-    Json(json!({
+    let response_body = json!({
         "ok": true,
         "project_id": pid,
         "events_created": created_events.len(),
+        "source": prov.source,
+        "tx_status": prov.tx_status,
+        "tx_receipt": prov.receipt,
+        "warning": prov.warning,
         "state_root": root_hash
-    }))
+    });
+
+    if let Some(key) = idem_cache_key {
+        state
+            .idempotency_cache
+            .write()
+            .await
+            .insert(key, response_body.clone());
+    }
+
+    (StatusCode::OK, Json(response_body)).into_response()
 }
 
 #[derive(Debug, Deserialize)]
@@ -1321,15 +1716,90 @@ struct RegisterForkRequest {
     accept_revenue_share: bool,
     #[serde(default)]
     revenue_share_bps: u16,
+    #[serde(default)]
+    idempotency_key: Option<String>,
+    #[serde(default)]
+    tx_hash: Option<String>,
 }
 
 /// `POST /api/registry/fork` — interactively create a fork with voluntary agreement or independence declaration
 async fn post_registry_fork(
     State(state): State<Arc<AppState>>,
     Json(req): Json<RegisterForkRequest>,
-) -> Json<Value> {
+) -> Response {
+    // Idempotency replay check
+    let idem_cache_key = req
+        .idempotency_key
+        .as_deref()
+        .map(|k| k.trim())
+        .filter(|k| !k.is_empty())
+        .map(|k| format!("registry:fork:{}", k));
+
+    if let Some(ref key) = idem_cache_key {
+        if let Some(cached) = state.idempotency_cache.read().await.get(key).cloned() {
+            return (StatusCode::OK, Json(cached)).into_response();
+        }
+    }
+
+    if req.name.trim().is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({
+                "ok": false,
+                "error": "InvalidForkName",
+                "message": "Fork name must not be empty."
+            })),
+        )
+            .into_response();
+    }
+
+    if req.revenue_share_bps > 10_000 {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({
+                "ok": false,
+                "error": "InvalidRevenueShareBps",
+                "message": format!(
+                    "revenue_share_bps cannot exceed 10000 (100%), got {}",
+                    req.revenue_share_bps
+                )
+            })),
+        )
+            .into_response();
+    }
+
     let fid = normalize_subject_id(&req.name);
     let parent_id = normalize_subject_id(&req.parent_id);
+    let existing_events = state.events.read().await.clone();
+    let existing_graph = fold_events_until(&existing_events, None);
+
+    if !existing_graph.nodes.contains_key(&parent_id) {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(json!({
+                "ok": false,
+                "error": "ParentProjectNotFound",
+                "parent_id": parent_id,
+                "message": format!("Parent project '{}' does not exist in the lineage graph.", parent_id)
+            })),
+        )
+            .into_response();
+    }
+
+    if existing_graph.nodes.contains_key(&fid) {
+        return (
+            StatusCode::CONFLICT,
+            Json(json!({
+                "ok": false,
+                "error": "DuplicateFork",
+                "fork_id": fid,
+                "message": format!("Fork '{}' already exists in the lineage graph.", fid)
+            })),
+        )
+            .into_response();
+    }
+
+    let prov = resolve_tx_provenance(&state, req.tx_hash.as_deref(), TrustLevel::L3).await;
     let now_ts = state.effective_now_ts().await;
     let actor = state.auth.read().await.persona.clone();
 
@@ -1339,11 +1809,15 @@ async fn post_registry_fork(
             seq: 0,
             timestamp: now_ts,
             event_type: EventType::ForkCreated,
-            source: EventSource::OnChain,
-            trust_level: TrustLevel::L4,
+            source: prov.source,
+            trust_level: prov.trust_level,
             actor_id: actor.clone(),
             subject_id: fid.clone(),
-            tx_hash: Some(format!("0x{:064x}", now_ts as u128)),
+            tx_hash: prov.tx_hash.clone(),
+            block_number: prov.block_number,
+            chain_id: prov.chain_id,
+            contract_address: prov.contract_address.clone(),
+            tx_status: prov.tx_status,
             cid: None,
             summary: format!("ForkCreated: {} forked from {}", req.name, parent_id),
             payload: json!({
@@ -1361,11 +1835,15 @@ async fn post_registry_fork(
                 seq: 0,
                 timestamp: now_ts + 1,
                 event_type: EventType::AgreementSigned,
-                source: EventSource::OnChain,
-                trust_level: TrustLevel::L5,
+                source: prov.source,
+                trust_level: prov.trust_level,
                 actor_id: actor,
                 subject_id: fid.clone(),
-                tx_hash: Some(format!("0x{:064x}", (now_ts + 1) as u128)),
+                tx_hash: prov.tx_hash.clone(),
+                block_number: prov.block_number,
+                chain_id: prov.chain_id,
+                contract_address: prov.contract_address.clone(),
+                tx_status: prov.tx_status,
                 cid: Some(format!("bafyagr{}", &Uuid::new_v4().to_string()[..12])),
                 summary: format!(
                     "AgreementSigned: {} voluntarily shares {:.1}% ({} bps) with {}",
@@ -1390,11 +1868,15 @@ async fn post_registry_fork(
                 seq: 0,
                 timestamp: now_ts + 1,
                 event_type: EventType::ForkDeclaredIndependent,
-                source: EventSource::OnChain,
-                trust_level: TrustLevel::L5,
+                source: prov.source,
+                trust_level: prov.trust_level,
                 actor_id: actor,
                 subject_id: fid.clone(),
-                tx_hash: Some(format!("0x{:064x}", (now_ts + 1) as u128)),
+                tx_hash: prov.tx_hash.clone(),
+                block_number: prov.block_number,
+                chain_id: prov.chain_id,
+                contract_address: prov.contract_address.clone(),
+                tx_status: prov.tx_status,
                 cid: Some(format!("bafyind{}", &Uuid::new_v4().to_string()[..12])),
                 summary: format!(
                     "ForkDeclaredIndependent: {} operates independently under OSS licence (0% revenue share)",
@@ -1411,12 +1893,316 @@ async fn post_registry_fork(
     let all_events = state.events.read().await.clone();
     let root_hash = fold_events_until(&all_events, None).state_root();
 
-    Json(json!({
+    let response_body = json!({
         "ok": true,
         "fork_id": fid,
         "parent_id": parent_id,
         "mode": if req.accept_revenue_share && req.revenue_share_bps > 0 { "voluntary_revenue_share" } else { "independent" },
+        "source": prov.source,
+        "tx_status": prov.tx_status,
+        "tx_receipt": prov.receipt,
+        "warning": prov.warning,
         "events": [fork_ev, agr_ev],
         "state_root": root_hash
-    }))
+    });
+
+    if let Some(key) = idem_cache_key {
+        state
+            .idempotency_cache
+            .write()
+            .await
+            .insert(key, response_body.clone());
+    }
+
+    (StatusCode::OK, Json(response_body)).into_response()
+}
+
+#[derive(Debug, Deserialize)]
+struct TxVerifyRequest {
+    tx_hash: String,
+    #[serde(default)]
+    rpc_url: Option<String>,
+}
+
+/// `POST /api/tx/verify` — verify an EVM transaction hash against the configured RPC
+async fn post_tx_verify(
+    State(state): State<Arc<AppState>>,
+    Json(req): Json<TxVerifyRequest>,
+) -> Response {
+    let rpc_url = req
+        .rpc_url
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| None);
+    let resolved_rpc = match rpc_url {
+        Some(url) => Some(url),
+        None => state
+            .config
+            .read()
+            .await
+            .blockchain
+            .rpc_url
+            .clone()
+            .filter(|s| !s.trim().is_empty()),
+    };
+
+    let Some(rpc) = resolved_rpc else {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({
+                "ok": false,
+                "error": "NoRpcConfigured",
+                "message": "No EVM_RPC_URL is configured and no rpc_url was provided."
+            })),
+        )
+            .into_response();
+    };
+
+    match sync::verify_tx_receipt(&rpc, &req.tx_hash).await {
+        Ok(receipt) => (
+            StatusCode::OK,
+            Json(json!({
+                "ok": true,
+                "receipt": receipt
+            })),
+        )
+            .into_response(),
+        Err(err) => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({
+                "ok": false,
+                "error": "TxVerificationFailed",
+                "message": err
+            })),
+        )
+            .into_response(),
+    }
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct ChainSyncRequest {
+    #[serde(default)]
+    from_block: Option<u64>,
+}
+
+/// `POST /api/chain/sync` — pull `eth_getLogs` from configured contracts and append deduplicated OnChain events
+async fn post_chain_sync(State(state): State<Arc<AppState>>, body: Bytes) -> Response {
+    let req: ChainSyncRequest = if body.is_empty() {
+        ChainSyncRequest::default()
+    } else {
+        serde_json::from_slice(&body).unwrap_or_default()
+    };
+
+    let (rpc_url, contract_addresses) = {
+        let cfg = state.config.read().await;
+        let addrs: Vec<String> = cfg
+            .blockchain
+            .contract_entries()
+            .into_iter()
+            .filter_map(|(_, _, addr)| addr.map(|s| s.trim().to_string()))
+            .filter(|s| !s.is_empty())
+            .collect();
+        (
+            cfg.blockchain
+                .rpc_url
+                .clone()
+                .filter(|s| !s.trim().is_empty()),
+            addrs,
+        )
+    };
+
+    let Some(rpc) = rpc_url else {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({
+                "ok": false,
+                "error": "NoRpcConfigured",
+                "message": "No EVM_RPC_URL is configured for chain log synchronization."
+            })),
+        )
+            .into_response();
+    };
+
+    let from_block = match req.from_block {
+        Some(b) => b,
+        None => *state.last_synced_block.read().await,
+    };
+
+    let logs = match sync::sync_contract_logs(&rpc, &contract_addresses, from_block).await {
+        Ok(logs) => logs,
+        Err(err) => {
+            return (
+                StatusCode::BAD_GATEWAY,
+                Json(json!({
+                    "ok": false,
+                    "error": "ChainSyncFailed",
+                    "message": err
+                })),
+            )
+                .into_response();
+        }
+    };
+
+    let now_ts = state.effective_now_ts().await;
+    let mut added_events: Vec<EventEnvelope> = Vec::new();
+    let mut max_block = from_block;
+
+    for log in &logs {
+        if log.block_number > max_block {
+            max_block = log.block_number;
+        }
+
+        // Deduplicate by (tx_hash, log_index)
+        let already_exists = {
+            let existing = state.events.read().await;
+            existing.iter().any(|e| {
+                e.tx_hash.as_deref() == Some(log.tx_hash.as_str())
+                    && e.payload.get("log_index").and_then(|v| v.as_u64()) == Some(log.log_index)
+            })
+        };
+
+        if already_exists {
+            continue;
+        }
+
+        let ev = state
+            .append_event(EventEnvelope {
+                id: format!("evt-chain-{}", &Uuid::new_v4().to_string()[..8]),
+                seq: 0,
+                timestamp: now_ts,
+                event_type: EventType::AttestationIssued,
+                source: EventSource::OnChain,
+                trust_level: TrustLevel::L5,
+                actor_id: log.contract_address.clone(),
+                subject_id: log.contract_address.to_lowercase(),
+                tx_hash: Some(log.tx_hash.clone()),
+                block_number: Some(log.block_number),
+                chain_id: log.chain_id,
+                contract_address: Some(log.contract_address.clone()),
+                tx_status: TxStatus::Confirmed,
+                cid: None,
+                summary: log.summary.clone(),
+                payload: json!({
+                    "log_index": log.log_index,
+                    "block_number": log.block_number,
+                    "contract_address": log.contract_address,
+                    "topics": log.topics,
+                    "data": log.data
+                }),
+            })
+            .await;
+        added_events.push(ev);
+    }
+
+    let next_block = if !logs.is_empty() {
+        max_block.saturating_add(1)
+    } else {
+        from_block
+    };
+    *state.last_synced_block.write().await = next_block;
+
+    (
+        StatusCode::OK,
+        Json(json!({
+            "ok": true,
+            "from_block": from_block,
+            "last_synced_block": next_block,
+            "contracts_watched": contract_addresses.len(),
+            "logs_fetched": logs.len(),
+            "events_added": added_events.len(),
+            "events": added_events
+        })),
+    )
+        .into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nosih_core::attribution::verify_merkle_proof;
+
+    #[test]
+    fn test_validate_contributors_strict_sum() {
+        // 50% + 30% + 40% = 120% -> must be rejected
+        let over_100 = vec![
+            ContributorInput {
+                name: "Alice".to_string(),
+                weight_bps: 5000,
+            },
+            ContributorInput {
+                name: "Dev A".to_string(),
+                weight_bps: 3000,
+            },
+            ContributorInput {
+                name: "Dev B".to_string(),
+                weight_bps: 4000,
+            },
+        ];
+        assert!(validate_contributors(&over_100).is_err());
+
+        // Empty name -> rejected
+        let empty_name = vec![ContributorInput {
+            name: "   ".to_string(),
+            weight_bps: 10_000,
+        }];
+        assert!(validate_contributors(&empty_name).is_err());
+
+        // Zero weight -> rejected
+        let zero_weight = vec![
+            ContributorInput {
+                name: "Alice".to_string(),
+                weight_bps: 10_000,
+            },
+            ContributorInput {
+                name: "Bob".to_string(),
+                weight_bps: 0,
+            },
+        ];
+        assert!(validate_contributors(&zero_weight).is_err());
+
+        // Exact 10,000 bps -> accepted
+        let valid = vec![
+            ContributorInput {
+                name: "Alice".to_string(),
+                weight_bps: 5000,
+            },
+            ContributorInput {
+                name: "Dev A".to_string(),
+                weight_bps: 3000,
+            },
+            ContributorInput {
+                name: "Dev B".to_string(),
+                weight_bps: 2000,
+            },
+        ];
+        assert!(validate_contributors(&valid).is_ok());
+
+        // Empty list falls back to default contributors -> accepted
+        assert!(validate_contributors(&[]).is_ok());
+    }
+
+    #[test]
+    fn test_is_authorized_successor() {
+        let successors = vec!["dev-a".to_string(), "dev-b".to_string()];
+        assert!(is_authorized_successor("dev-a", &successors));
+        assert!(is_authorized_successor("Dev A", &successors));
+        assert!(is_authorized_successor("dev-b", &successors));
+        assert!(!is_authorized_successor("attacker", &successors));
+        assert!(!is_authorized_successor("alice", &successors));
+    }
+
+    #[test]
+    fn test_openfund_split_and_merkle_distribution() {
+        let weights = vec![
+            ("alice".to_string(), 5000),
+            ("dev-a".to_string(), 3000),
+            ("dev-b".to_string(), 2000),
+        ];
+        let split = split_revenue_bps(1_000_000, 1000, &weights);
+        let merkle = build_merkle_distribution(&split.allocations);
+        assert_eq!(merkle.total_amount, 100_000);
+        assert_eq!(merkle.leaves.len(), 3);
+        for leaf in &merkle.leaves {
+            assert!(verify_merkle_proof(&leaf.leaf_hash, &leaf.proof, &merkle.root));
+        }
+    }
 }

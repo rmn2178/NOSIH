@@ -19,6 +19,7 @@ nosih-codetrace = { path = "../nosih-codetrace" }
 nosih-core = { path = "../nosih-core" }
 nosih-env = { path = "../nosih-env" }
 nosih-export = { path = "../nosih-export" }
+reqwest = { workspace = true }
 rust-embed = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

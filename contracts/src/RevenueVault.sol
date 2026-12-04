@@ -8,6 +8,11 @@ import {AgreementManager} from "./AgreementManager.sol";
 interface IERC20Minimal {
     function transfer(address to, uint256 amount) external returns (bool);
     function transferFrom(address from, address to, uint256 amount) external returns (bool);
+    function approve(address spender, uint256 amount) external returns (bool);
+}
+
+interface IPayoutDistributor {
+    function loadDistributionRoot(uint256 distId, bytes32 merkleRoot, uint256 totalAmount) external;
 }
 
 /// @title RevenueVault
@@ -49,10 +54,16 @@ contract RevenueVault is ReentrancyGuard {
     IERC20Minimal public immutable token;
     ProjectRegistry public immutable projectRegistry;
     AgreementManager public immutable agreementManager;
+    address public immutable deployer;
+    IPayoutDistributor public payoutDistributor;
 
     uint256 public nextRecordId = 1;
     mapping(uint256 => RevenueRecord) private _records;
 
+    event PayoutDistributorSet(
+        address indexed previousDistributor,
+        address indexed newDistributor
+    );
     event RevenueRecorded(
         uint256 indexed recordId,
         bytes32 indexed childId,
@@ -73,7 +84,15 @@ contract RevenueVault is ReentrancyGuard {
         address indexed childRecipient,
         uint256 childRemainder
     );
+    event RevenueSettledToDistributor(
+        uint256 indexed recordId,
+        bytes32 indexed merkleRoot,
+        uint256 parentShare,
+        uint256 childRemainder
+    );
 
+    error OnlyDeployer();
+    error PayoutDistributorNotSet();
     error NoAcceptedAgreement();
     error InvalidInput();
     error ZeroAmount();
@@ -82,6 +101,7 @@ contract RevenueVault is ReentrancyGuard {
     error DisputeWindowActive();
     error DisputeWindowClosed();
     error Unauthorized();
+    error ApproveFailed();
     error TransferFailed();
 
     constructor(address _token, address _projectRegistry, address _agreementManager) {
@@ -95,6 +115,16 @@ contract RevenueVault is ReentrancyGuard {
         token = IERC20Minimal(_token);
         projectRegistry = ProjectRegistry(_projectRegistry);
         agreementManager = AgreementManager(_agreementManager);
+        deployer = msg.sender;
+    }
+
+    /// @notice Wires the PayoutDistributor contract used for Merkle-based parent payouts.
+    function setPayoutDistributor(address _distributor) external {
+        if (msg.sender != deployer) revert OnlyDeployer();
+        if (_distributor == address(0)) revert InvalidInput();
+        address prev = address(payoutDistributor);
+        payoutDistributor = IPayoutDistributor(_distributor);
+        emit PayoutDistributorSet(prev, _distributor);
     }
 
     /// @notice Records direct revenue payment under an explicitly accepted agreement.
@@ -177,6 +207,34 @@ contract RevenueVault is ReentrancyGuard {
             childRecipient,
             r.childRemainder
         );
+    }
+
+    /// @notice Settles an undisputed revenue record by loading the parent share into PayoutDistributor
+    ///         under a contributor Merkle root and transferring the child remainder to the child maintainer.
+    function settleToDistributor(uint256 recordId, bytes32 merkleRoot) external nonReentrant {
+        if (address(payoutDistributor) == address(0)) revert PayoutDistributorNotSet();
+        if (merkleRoot == bytes32(0)) revert InvalidInput();
+
+        RevenueRecord storage r = _records[recordId];
+        if (r.recordId == 0) revert RecordNotFound();
+        if (r.status != RecordStatus.Pending) revert RecordNotPending();
+        if (r.source != RevenueSource.Simulated && block.timestamp <= r.disputeDeadline) {
+            revert DisputeWindowActive();
+        }
+
+        r.status = RecordStatus.Settled;
+
+        if (r.parentShare > 0) {
+            if (!token.approve(address(payoutDistributor), r.parentShare)) revert ApproveFailed();
+            payoutDistributor.loadDistributionRoot(recordId, merkleRoot, r.parentShare);
+        }
+
+        address childRecipient = projectRegistry.maintainerOf(r.childId);
+        if (r.childRemainder > 0) {
+            if (!token.transfer(childRecipient, r.childRemainder)) revert TransferFailed();
+        }
+
+        emit RevenueSettledToDistributor(recordId, merkleRoot, r.parentShare, r.childRemainder);
     }
 
     function getRecord(uint256 recordId) external view returns (RevenueRecord memory) {

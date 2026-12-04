@@ -293,6 +293,16 @@
       </div>
 
       <div class="topbar-right">
+        <div class="segmented segmented-compact" id="mode-switcher" role="tablist" aria-label="Execution Mode">
+          <button type="button" class="seg-btn" data-mode="live" role="tab" aria-selected="false">Live On-Chain</button>
+          <button type="button" class="seg-btn active" data-mode="simulation" role="tab" aria-selected="true">Judge Simulation</button>
+        </div>
+
+        <button type="button" id="wallet-network-pill" class="health-pill wallet-pill" title="Wallet &amp; Network Status (click to connect in Live mode)">
+          <span class="health-dot dot-brass" id="wallet-pill-dot"></span>
+          <span id="wallet-pill-text" class="mono">Simulation Mode</span>
+        </button>
+
         <div class="segmented segmented-compact" id="projection-switcher" aria-label="Projection Mode">
           <button type="button" class="seg-btn active" data-proj="2d">2D</button>
           <button type="button" class="seg-btn" data-proj="3d">3D</button>
@@ -321,6 +331,23 @@
       </div>
     </header>
 
+    <!-- JUDGE PRESENTATION WALKTHROUGH BAR (Visible in Judge Simulation Mode) -->
+    <div id="judge-walkthrough-bar" class="judge-bar" role="region" aria-label="Judge Presentation Walkthrough">
+      <div class="judge-bar-label mono">JUDGE DEMO</div>
+      <div class="judge-stages" id="judge-stages">
+        <button type="button" class="judge-stage-btn" data-stage="1">1. Register Project A (40/25/20/15%)</button>
+        <button type="button" class="judge-stage-btn" data-stage="2">2. Fork B (20% Share) + Fork C (Indep.)</button>
+        <button type="button" class="judge-stage-btn" data-stage="3">3. ₹10L Revenue Waterfall</button>
+        <button type="button" class="judge-stage-btn" data-stage="4">4. Inactivity &rarr; Attacker Revert &rarr; Successor</button>
+        <button type="button" class="judge-stage-btn" data-stage="5">5. Rewind Time Machine &amp; Export</button>
+      </div>
+      <div class="judge-actions">
+        <span id="judge-stage-status" class="judge-status mono muted">Ready</span>
+        <button type="button" id="btn-judge-autodemo" class="btn btn-primary btn-xs">Run Full Auto-Demo</button>
+        <button type="button" id="btn-judge-reset" class="btn btn-ghost btn-xs">Reset</button>
+      </div>
+    </div>
+
     <!-- BODY: 4 COLUMNS BELOW TOP BAR -->
     <div class="workspace-body">
       <!-- ZONE 2: LEFT RAIL NAVIGATION -->
@@ -330,6 +357,10 @@
           <button type="button" class="rail-item active" data-view="universe">
             <span class="rail-code mono">01</span>
             <span class="rail-label">Project Universe</span>
+          </button>
+          <button type="button" class="rail-item" data-view="registry">
+            <span class="rail-code mono">02</span>
+            <span class="rail-label">Registry &amp; Forks</span>
           </button>
           <button type="button" class="rail-item" data-view="codetrace">
             <span class="rail-code mono">02</span>
@@ -348,8 +379,12 @@
             <span class="rail-label">Risk Radar</span>
             <span class="rail-badge mono" id="risk-count-badge">3</span>
           </button>
-          <button type="button" class="rail-item" data-view="export">
+          <button type="button" class="rail-item" data-view="archaeology">
             <span class="rail-code mono">06</span>
+            <span class="rail-label">Grant Archaeology</span>
+          </button>
+          <button type="button" class="rail-item" data-view="export">
+            <span class="rail-code mono">07</span>
             <span class="rail-label">Export Center</span>
           </button>
           <button type="button" class="rail-item" data-view="config">
@@ -859,6 +894,15 @@
         </div>
         <div class="history-list" id="history-list">
           <!-- Populated chronologically by app.js -->
+        </div>
+        <div class="tx-verify-drawer" id="tx-verify-drawer" aria-label="Transaction Verification Details">
+          <div class="tx-verify-head">
+            <span class="mono">TX VERIFICATION</span>
+            <span class="chip chip-sage mono" id="txv-auth-badge">VERIFIED ON-CHAIN</span>
+          </div>
+          <div class="tx-verify-body" id="txv-body">
+            <div class="muted" style="font-size:11px;">Select an event above to inspect cryptographic provenance.</div>
+          </div>
         </div>
       </aside>
     </div>

@@ -21,10 +21,14 @@ contract PayoutDistributor is ReentrancyGuard {
     }
 
     IERC20Payout public immutable token;
+    address public immutable deployer;
+    address public authorizedVault;
 
     mapping(uint256 => Distribution) public distributions;
+    mapping(uint256 => uint256) public totalClaimed;
     mapping(uint256 => mapping(uint256 => uint256)) private _claimedBitMap;
 
+    event AuthorizedVaultSet(address indexed previousVault, address indexed newVault);
     event DistributionRootLoaded(
         uint256 indexed distId,
         bytes32 merkleRoot,
@@ -38,17 +42,29 @@ contract PayoutDistributor is ReentrancyGuard {
         uint256 amount
     );
 
+    error OnlyDeployer();
+    error Unauthorized();
     error InvalidInput();
     error DistributionAlreadyExists();
     error DistributionNotFound();
     error AlreadyClaimed();
     error InvalidProof();
-    error ExceedsTotalAmount();
+    error ExceedsDistributionPool();
     error TransferFailed();
 
     constructor(address _token) {
         if (_token == address(0)) revert InvalidInput();
         token = IERC20Payout(_token);
+        deployer = msg.sender;
+    }
+
+    /// @notice Authorizes the RevenueVault contract to call `loadDistributionRoot` directly.
+    function setAuthorizedVault(address _vault) external {
+        if (msg.sender != deployer) revert OnlyDeployer();
+        if (_vault == address(0)) revert InvalidInput();
+        address prev = authorizedVault;
+        authorizedVault = _vault;
+        emit AuthorizedVaultSet(prev, _vault);
     }
 
     /// @notice Loads a new Merkle distribution root and escrows totalAmount of tokens.
@@ -57,6 +73,7 @@ contract PayoutDistributor is ReentrancyGuard {
         bytes32 merkleRoot,
         uint256 totalAmount
     ) external nonReentrant {
+        if (msg.sender != deployer && msg.sender != authorizedVault) revert Unauthorized();
         if (distributions[distId].exists) revert DistributionAlreadyExists();
         if (merkleRoot == bytes32(0) || totalAmount == 0) revert InvalidInput();
 
@@ -90,19 +107,19 @@ contract PayoutDistributor is ReentrancyGuard {
         uint256 amount,
         bytes32[] calldata proof
     ) external nonReentrant {
-        Distribution storage dist = distributions[distId];
-        if (!dist.exists) revert DistributionNotFound();
+        Distribution storage d = distributions[distId];
+        if (!d.exists) revert DistributionNotFound();
         if (account == address(0) || amount == 0) revert InvalidInput();
         if (isClaimed(distId, index)) revert AlreadyClaimed();
 
         bytes32 leaf = keccak256(abi.encodePacked(index, account, amount));
-        if (!MerkleProof.verifyCalldata(proof, dist.merkleRoot, leaf)) revert InvalidProof();
+        if (!MerkleProof.verifyCalldata(proof, d.merkleRoot, leaf)) revert InvalidProof();
 
-        uint256 newClaimed = dist.claimedAmount + amount;
-        if (newClaimed > dist.totalAmount) revert ExceedsTotalAmount();
+        if (totalClaimed[distId] + amount > d.totalAmount) revert ExceedsDistributionPool();
 
         _setClaimed(distId, index);
-        dist.claimedAmount = newClaimed;
+        totalClaimed[distId] += amount;
+        d.claimedAmount = totalClaimed[distId];
 
         if (!token.transfer(account, amount)) revert TransferFailed();
 

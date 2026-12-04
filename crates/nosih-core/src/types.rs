@@ -85,6 +85,19 @@ pub enum EventSource {
     Simulated,
 }
 
+/// On-chain or simulated execution status for an event's transaction receipt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum TxStatus {
+    #[default]
+    Simulated,
+    Pending,
+    Submitted,
+    Confirmed,
+    Reverted,
+    Failed,
+}
+
 /// All 31 canonical event types processed by the NOSIH event-sourcing reducer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -135,6 +148,14 @@ pub struct EventEnvelope {
     pub subject_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tx_hash: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub block_number: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chain_id: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contract_address: Option<String>,
+    #[serde(default)]
+    pub tx_status: TxStatus,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cid: Option<String>,
     pub summary: String,

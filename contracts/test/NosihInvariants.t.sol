@@ -26,7 +26,7 @@ interface Vm {
 }
 
 /// @title NosihInvariantsTest
-/// @notice Zero-dependency Foundry test suite verifying all 9 core Nosih protocol invariants.
+/// @notice Zero-dependency Foundry test suite verifying all 10 core Nosih protocol invariants.
 contract NosihInvariantsTest {
     Vm internal constant vm = Vm(address(uint160(uint256(keccak256("hevm cheat code")))));
 
@@ -70,6 +70,8 @@ contract NosihInvariantsTest {
         exportAnchor = new ExportAnchor(address(projectRegistry));
 
         projectRegistry.setSuccessionManager(address(successionManager));
+        revenueVault.setPayoutDistributor(address(payoutDistributor));
+        payoutDistributor.setAuthorizedVault(address(revenueVault));
 
         vm.prank(parentMaintainer);
         parentId = projectRegistry.registerProject(
@@ -419,9 +421,7 @@ contract NosihInvariantsTest {
 
         bytes32 leaf0 = keccak256(abi.encodePacked(uint256(0), alice, aliceAmt));
         bytes32 leaf1 = keccak256(abi.encodePacked(uint256(1), bob, bobAmt));
-        bytes32 root = leaf0 < leaf1
-            ? keccak256(abi.encodePacked(leaf0, leaf1))
-            : keccak256(abi.encodePacked(leaf1, leaf0));
+        bytes32 root = _hashPair(leaf0, leaf1);
 
         tinr.mint(address(this), 1_000 ether);
         tinr.approve(address(payoutDistributor), 1_000 ether);
@@ -438,6 +438,79 @@ contract NosihInvariantsTest {
         // Second claim with same index/proof MUST revert
         vm.expectRevert(PayoutDistributor.AlreadyClaimed.selector);
         payoutDistributor.claim(1, 0, alice, aliceAmt, proof0);
+    }
+
+    // -------------------------------------------------------------------------
+    // Invariant 10: RevenueVault -> PayoutDistributor Merkle settlement & contributor claims
+    // -------------------------------------------------------------------------
+    function test_Invariant10_RevenueVaultToPayoutDistributorMerkleClaim() public {
+        // 10% (1,000 bps) revenue-share agreement between child and parent
+        vm.prank(parentMaintainer);
+        agreementManager.propose(childId, parentId, 1_000, "ipfs://terms-10pct-merkle");
+        vm.prank(childMaintainer);
+        agreementManager.accept(childId, parentId);
+
+        // Simulate INR 10,00,000 gross revenue -> 10% parentShare = INR 1,00,000; childRemainder = INR 9,00,000
+        uint256 grossAmount = 1_000_000 ether;
+        vm.prank(payer);
+        uint256 recordId = revenueVault.simulateDemoRevenue(childId, parentId, grossAmount);
+
+        // Parent contributors: Alice (50k), Dev A (30k), Dev B (20k) => total 100k
+        address alice = address(0x1001);
+        address devA = address(0x1002);
+        address devB = address(0x1003);
+        uint256 aliceAmt = 50_000 ether;
+        uint256 devAAmt = 30_000 ether;
+        uint256 devBAmt = 20_000 ether;
+
+        // Build 3-leaf sorted-pair Merkle tree: root = hashPair(hashPair(leaf0, leaf1), leaf2)
+        bytes32 leaf0 = keccak256(abi.encodePacked(uint256(0), alice, aliceAmt));
+        bytes32 leaf1 = keccak256(abi.encodePacked(uint256(1), devA, devAAmt));
+        bytes32 leaf2 = keccak256(abi.encodePacked(uint256(2), devB, devBAmt));
+        bytes32 node01 = _hashPair(leaf0, leaf1);
+        bytes32 merkleRoot = _hashPair(node01, leaf2);
+
+        // Settle simulated record directly to PayoutDistributor (no 7-day wait required for Simulated)
+        revenueVault.settleToDistributor(recordId, merkleRoot);
+
+        _assertEq(tinr.balanceOf(childMaintainer), 900_000 ether, "child remainder mismatch");
+        _assertEq(
+            tinr.balanceOf(address(payoutDistributor)),
+            100_000 ether,
+            "distributor escrow mismatch"
+        );
+
+        // Alice claims INR 50,000
+        bytes32[] memory proofAlice = new bytes32[](2);
+        proofAlice[0] = leaf1;
+        proofAlice[1] = leaf2;
+        payoutDistributor.claim(recordId, 0, alice, aliceAmt, proofAlice);
+        _assertEq(tinr.balanceOf(alice), aliceAmt, "alice balance mismatch");
+        _assertEq(payoutDistributor.totalClaimed(recordId), 50_000 ether, "totalClaimed after alice");
+
+        // Dev A claims INR 30,000
+        bytes32[] memory proofDevA = new bytes32[](2);
+        proofDevA[0] = leaf0;
+        proofDevA[1] = leaf2;
+        payoutDistributor.claim(recordId, 1, devA, devAAmt, proofDevA);
+        _assertEq(tinr.balanceOf(devA), devAAmt, "devA balance mismatch");
+        _assertEq(payoutDistributor.totalClaimed(recordId), 80_000 ether, "totalClaimed after devA");
+
+        // Dev B claims INR 20,000
+        bytes32[] memory proofDevB = new bytes32[](1);
+        proofDevB[0] = node01;
+        payoutDistributor.claim(recordId, 2, devB, devBAmt, proofDevB);
+        _assertEq(tinr.balanceOf(devB), devBAmt, "devB balance mismatch");
+        _assertEq(
+            payoutDistributor.totalClaimed(recordId),
+            100_000 ether,
+            "totalClaimed after devB"
+        );
+        _assertEq(tinr.balanceOf(address(payoutDistributor)), 0, "distributor should be empty");
+
+        // Double-claim MUST revert with AlreadyClaimed
+        vm.expectRevert(PayoutDistributor.AlreadyClaimed.selector);
+        payoutDistributor.claim(recordId, 0, alice, aliceAmt, proofAlice);
     }
 
     // -------------------------------------------------------------------------
@@ -493,8 +566,12 @@ contract NosihInvariantsTest {
     }
 
     // -------------------------------------------------------------------------
-    // Minimal inline assertions (zero external forge-std dependency)
+    // Minimal inline assertions & helpers (zero external forge-std dependency)
     // -------------------------------------------------------------------------
+    function _hashPair(bytes32 a, bytes32 b) internal pure returns (bytes32) {
+        return a < b ? keccak256(abi.encodePacked(a, b)) : keccak256(abi.encodePacked(b, a));
+    }
+
     function _assertTrue(bool condition, string memory err) internal pure {
         if (!condition) revert(err);
     }

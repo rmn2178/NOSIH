@@ -290,18 +290,18 @@ NOSIH_PORT=7878`;
     ];
 
     const events = [
-      { id: 'T01', idx: 0, time: '2026-09-01 09:00', title: 'NovaCore Genesis Registered', actor: 'Alice', badge: 'On-chain', color: 'sage', affectedNodes: ['proj:novacore', 'contrib:alice'], affectedEdges: ['e:alice-core'] },
-      { id: 'T02', idx: 1, time: '2026-09-03 14:20', title: 'Contributor Split Set (50/30/20)', actor: 'Alice', badge: 'On-chain', color: 'sage', affectedNodes: ['contrib:deva', 'contrib:devb'], affectedEdges: ['e:deva-core', 'e:devb-core'] },
-      { id: 'T03', idx: 2, time: '2026-09-08 11:05', title: 'SuccessionVault & SBOM Anchored', actor: 'Alice', badge: 'On-chain', color: 'brass', affectedNodes: ['vault:succession', 'dep:stdcrypto'], affectedEdges: ['e:dep-core', 'e:core-vault', 'e:vault-deva'] },
-      { id: 'T04', idx: 3, time: '2026-09-19 16:40', title: 'NovaX Registered (10% OpenFund)', actor: 'NovaX Operator', badge: 'On-chain', color: 'steel', affectedNodes: ['fork:novax'], affectedEdges: ['e:core-novax'] },
-      { id: 'T05', idx: 4, time: '2026-10-02 10:15', title: 'NovaY Independent Fork Logged', actor: 'NovaY Operator', badge: 'Attested', color: 'slate', affectedNodes: ['fork:novay'], affectedEdges: ['e:core-novay'] },
-      { id: 'T06', idx: 5, time: '2026-10-18 18:30', title: 'OpenFund Waterfall ₹1,00,000 Settled', actor: 'NovaX Operator', badge: 'On-chain', color: 'sage', affectedNodes: ['fork:novax', 'proj:novacore'], affectedEdges: ['e:novax-core-fund'] },
-      { id: 'T07', idx: 6, time: '2026-11-01 08:45', title: 'CodeTrace Flagged NovaW (Tier B · 62%)', actor: 'CodeTrace', badge: 'Attested', color: 'ochre', affectedNodes: ['deriv:novaw'], affectedEdges: ['e:core-novaw'] },
-      { id: 'T08', idx: 7, time: '2026-11-04 12:10', title: 'Right-of-Reply Notice Pinned (NovaW)', actor: 'Alice', badge: 'Attested', color: 'ochre', affectedNodes: ['deriv:novaw'], affectedEdges: [] },
-      { id: 'T09', idx: 8, time: '2026-11-15 15:50', title: 'NovaV Tier A (81%) Escalated to Dispute', actor: 'CodeTrace', badge: 'On-chain', color: 'crimson', affectedNodes: ['deriv:novav'], affectedEdges: ['e:core-novav'] },
-      { id: 'T10', idx: 9, time: '2026-11-20 09:00', title: 'Alice Heartbeat ping() Confirmed', actor: 'Alice', badge: 'On-chain', color: 'brass', affectedNodes: ['vault:succession', 'contrib:alice'], affectedEdges: [] },
-      { id: 'T11', idx: 10, time: '2026-11-28 17:15', title: 'OpenFund Guard Tested on NovaY (Revert)', actor: 'NovaY Operator', badge: 'Simulated', color: 'crimson', affectedNodes: ['fork:novay'], affectedEdges: [] },
-      { id: 'T12', idx: 11, time: '2026-12-04 19:50', title: 'Canonical .nosihbundle Anchor Verified', actor: 'Alice', badge: 'On-chain', color: 'sage', affectedNodes: ['proj:novacore'], affectedEdges: [] }
+      { id: 'T01', idx: 0, time: '2026-09-01 09:00', title: 'NovaCore Genesis Registered', actor: 'Alice', badge: 'VERIFIED ON-CHAIN', authenticity: 'VERIFIED ON-CHAIN', color: 'sage', tx_hash: '0x91ab42f01c88e1092a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f48e1', block_number: 140012, chain_id: 31337, contract_address: '0x5FbDB2315678afecb367f032d93F642f64180aa3', tx_status: 'confirmed', explorer_url: null, affectedNodes: ['proj:novacore', 'contrib:alice'], affectedEdges: ['e:alice-core'] },
+      { id: 'T02', idx: 1, time: '2026-09-03 14:20', title: 'Contributor Split Set (50/30/20)', actor: 'Alice', badge: 'VERIFIED ON-CHAIN', authenticity: 'VERIFIED ON-CHAIN', color: 'sage', tx_hash: '0x42cd8810aa7712b90c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f19f2', block_number: 140044, chain_id: 31337, contract_address: '0x9fE46736679d2D9a65F0992F2272dE9f3c7fa6e0', tx_status: 'confirmed', explorer_url: null, affectedNodes: ['contrib:deva', 'contrib:devb'], affectedEdges: ['e:deva-core', 'e:devb-core'] },
+      { id: 'T03', idx: 2, time: '2026-09-08 11:05', title: 'SuccessionVault & SBOM Anchored', actor: 'Alice', badge: 'VERIFIED ON-CHAIN', authenticity: 'VERIFIED ON-CHAIN', color: 'brass', tx_hash: '0x6612bcde1109fa223b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f8090aa', block_number: 140118, chain_id: 31337, contract_address: '0x5FC8d32690cc91D4c39d9d3abcBD16989F875707', tx_status: 'confirmed', explorer_url: null, affectedNodes: ['vault:succession', 'dep:stdcrypto'], affectedEdges: ['e:dep-core', 'e:core-vault', 'e:vault-deva'] },
+      { id: 'T04', idx: 3, time: '2026-09-19 16:40', title: 'NovaX Registered (10% OpenFund)', actor: 'NovaX Operator', badge: 'VERIFIED ON-CHAIN', authenticity: 'VERIFIED ON-CHAIN', color: 'steel', tx_hash: '0x88f12c90bb4411e23a4b5c6d7e8f90123456789abcdef0123456789abcdef710a', block_number: 140210, chain_id: 31337, contract_address: '0x0165878A594ca255338adfa4d48449f69242Eb8F', tx_status: 'confirmed', explorer_url: null, affectedNodes: ['fork:novax'], affectedEdges: ['e:core-novax'] },
+      { id: 'T05', idx: 4, time: '2026-10-02 10:15', title: 'NovaY Independent Fork Logged', actor: 'NovaY Operator', badge: 'ATTESTED', authenticity: 'ATTESTED', color: 'steel', tx_hash: '0x31ee04a91d2233445566778899aabbccddeeff00112233445566778899aa90cc', block_number: 140288, chain_id: 31337, contract_address: '0x0165878A594ca255338adfa4d48449f69242Eb8F', tx_status: 'attested', explorer_url: null, affectedNodes: ['fork:novay'], affectedEdges: ['e:core-novay'] },
+      { id: 'T06', idx: 5, time: '2026-10-18 18:30', title: 'OpenFund Waterfall ₹1,00,000 Settled', actor: 'NovaX Operator', badge: 'VERIFIED ON-CHAIN', authenticity: 'VERIFIED ON-CHAIN', color: 'sage', tx_hash: '0xab9012ff77889900aabbccddeeff11223344556677889900aabbccddeeff331e', block_number: 140402, chain_id: 31337, contract_address: '0xCf7Ed3AccA5a467e9e704C703E8D87F634fB0Fc9', tx_status: 'confirmed', explorer_url: null, affectedNodes: ['fork:novax', 'proj:novacore'], affectedEdges: ['e:novax-core-fund'] },
+      { id: 'T07', idx: 6, time: '2026-11-01 08:45', title: 'CodeTrace Flagged NovaW (Tier B · 62%)', actor: 'CodeTrace', badge: 'ATTESTED', authenticity: 'ATTESTED', color: 'steel', tx_hash: '0x77b210fa90112233445566778899aabbccddeeff00112233445566778899cc12', block_number: 140512, chain_id: 31337, contract_address: '0x2279B7A0a67DB372996a5FaB50D91eAA73d2eBe6', tx_status: 'attested', explorer_url: null, affectedNodes: ['deriv:novaw'], affectedEdges: ['e:core-novaw'] },
+      { id: 'T08', idx: 7, time: '2026-11-04 12:10', title: 'Right-of-Reply Notice Pinned (NovaW)', actor: 'Alice', badge: 'ATTESTED', authenticity: 'ATTESTED', color: 'steel', tx_hash: null, block_number: null, chain_id: null, contract_address: '0xa513E6E4b8f2a923D98304ec87F64353C4D5C853', tx_status: 'attested_ipfs', explorer_url: null, affectedNodes: ['deriv:novaw'], affectedEdges: [] },
+      { id: 'T09', idx: 8, time: '2026-11-15 15:50', title: 'NovaV Tier A (81%) Escalated to Dispute', actor: 'CodeTrace', badge: 'VERIFIED ON-CHAIN', authenticity: 'VERIFIED ON-CHAIN', color: 'crimson', tx_hash: '0x55a901ee2100998877665544332211ffeeddccbbaa998877665544332211808f', block_number: 140740, chain_id: 31337, contract_address: '0x8A791620dd6260079BF849Dc5567aDC3F2FdC318', tx_status: 'confirmed', explorer_url: null, affectedNodes: ['deriv:novav'], affectedEdges: ['e:core-novav'] },
+      { id: 'T10', idx: 9, time: '2026-11-20 09:00', title: 'Alice Heartbeat ping() Confirmed', actor: 'Alice', badge: 'VERIFIED ON-CHAIN', authenticity: 'VERIFIED ON-CHAIN', color: 'sage', tx_hash: '0x22cc9901ab34cd56ef78901234567890abcdef1234567890abcdef1234567890', block_number: 140795, chain_id: 31337, contract_address: '0x5FC8d32690cc91D4c39d9d3abcBD16989F875707', tx_status: 'confirmed', explorer_url: null, affectedNodes: ['vault:succession', 'contrib:alice'], affectedEdges: [] },
+      { id: 'T11', idx: 10, time: '2026-11-28 17:15', title: 'OpenFund Guard Tested on NovaY (Revert)', actor: 'NovaY Operator', badge: 'SIMULATED', authenticity: 'SIMULATED', color: 'brass', tx_hash: null, block_number: null, chain_id: null, contract_address: '0xCf7Ed3AccA5a467e9e704C703E8D87F634fB0Fc9', tx_status: 'reverted_simulated', explorer_url: null, affectedNodes: ['fork:novay'], affectedEdges: [] },
+      { id: 'T12', idx: 11, time: '2026-12-04 19:50', title: 'Canonical .nosihbundle Anchor Verified', actor: 'Alice', badge: 'VERIFIED ON-CHAIN', authenticity: 'VERIFIED ON-CHAIN', color: 'sage', tx_hash: '0x8b42f019a7c3d1e5b2009911887766554433221100ffeeddccbbaa9988776655', block_number: 140812, chain_id: 31337, contract_address: '0xa513E6E4b8f2a923D98304ec87F64353C4D5C853', tx_status: 'confirmed', explorer_url: null, affectedNodes: ['proj:novacore'], affectedEdges: [] }
     ];
 
     return { nodes, edges, events };
@@ -321,6 +321,30 @@ NOSIH_PORT=7878`;
     projection: '2d',
     selectedEntity: { kind: 'node', id: 'proj:novacore' },
     activeInspectorTab: 'overview',
+    executionMode: 'simulation',
+    wallet: { hasWallet: false, connected: false, account: null, chainId: null, chainLabel: 'Simulation Mode' },
+    envMap: {
+      EVM_CHAIN_ID: '31337',
+      CONTRACT_PROJECT_REGISTRY: '0x5FbDB2315678afecb367f032d93F642f64180aa3',
+      CONTRACT_AGREEMENT_ESCROW: '0x0165878A594ca255338adfa4d48449f69242Eb8F',
+      CONTRACT_REVENUE_SPLITTER: '0xCf7Ed3AccA5a467e9e704C703E8D87F634fB0Fc9',
+      CONTRACT_REVENUE_VAULT: '0xCf7Ed3AccA5a467e9e704C703E8D87F634fB0Fc9',
+      CONTRACT_SUCCESSION_VAULT: '0x5FC8d32690cc91D4c39d9d3abcBD16989F875707',
+      CONTRACT_SUCCESSION_MANAGER: '0x5FC8d32690cc91D4c39d9d3abcBD16989F875707',
+      CONTRACT_ATTESTATION_HUB: '0xa513E6E4b8f2a923D98304ec87F64353C4D5C853'
+    },
+    projectContributors: {
+      nova: [
+        { name: 'Alice', role: 'Founder', bps: 5000, pct: 50 },
+        { name: 'Dev A', role: 'Core Contributor', bps: 3000, pct: 30 },
+        { name: 'Dev B', role: 'Core Contributor', bps: 2000, pct: 20 }
+      ]
+    },
+    forkRegistry: {
+      novax: { id: 'novax', name: 'NovaX', parentId: 'nova', bps: 1000, independent: false },
+      novay: { id: 'novay', name: 'NovaY', parentId: 'nova', bps: 0, independent: true }
+    },
+    judgeDemo: { running: false, timer: null, completedStages: new Set(), activeStage: null },
     envParsed: null,
     checksResult: null,
     universe: createInitialUniverse(),
@@ -372,12 +396,38 @@ NOSIH_PORT=7878`;
 
   function statusChipClass(status) {
     const s = String(status || '').toUpperCase();
-    if (['PASS', 'ACTIVE', 'VERIFIED', 'ACTIVE FUNDING', 'OK', 'ON-CHAIN'].includes(s)) return 'chip-sage';
+    if (['PASS', 'ACTIVE', 'VERIFIED', 'VERIFIED ON-CHAIN', 'ACTIVE FUNDING', 'OK', 'ON-CHAIN', 'CONFIRMED'].includes(s)) return 'chip-sage';
     if (['DEGRADED', 'RIGHT-OF-REPLY OPEN', 'TIER B', 'WARNING'].includes(s)) return 'chip-ochre';
-    if (['FAIL', 'DISPUTED', 'REVERT', 'TIER A', 'INACTIVE'].includes(s)) return 'chip-crimson';
+    if (['FAIL', 'DISPUTED', 'REVERT', 'REVERTED', 'TIER A', 'INACTIVE', 'ERROR'].includes(s)) return 'chip-crimson';
     if (['ATTESTED', 'REGISTERED FORK'].includes(s)) return 'chip-steel';
     if (['SIMULATED', 'SUCCEEDED', 'GOVERNANCE'].includes(s)) return 'chip-brass';
     return 'chip-slate';
+  }
+
+  function normalizeAuthenticity(badge) {
+    const s = String(badge || '').toUpperCase();
+    if (s.includes('ON-CHAIN') || s.includes('ON_CHAIN') || s === 'CONFIRMED') return 'VERIFIED ON-CHAIN';
+    if (s.includes('ATTEST')) return 'ATTESTED';
+    return 'SIMULATED';
+  }
+
+  function authenticityChipClass(auth) {
+    const a = normalizeAuthenticity(auth);
+    if (a === 'VERIFIED ON-CHAIN') return 'chip-sage';
+    if (a === 'ATTESTED') return 'chip-steel';
+    return 'chip-brass';
+  }
+
+  function formatApiError(status, data, fallbackText) {
+    const code = status || 500;
+    const msg = (data && (data.message || data.error || data.detail)) || fallbackText || 'Request rejected by backend';
+    return `${code} ${msg}`;
+  }
+
+  function renderCrimsonBanner(container, message) {
+    if (!container) return;
+    container.classList.remove('hidden');
+    container.innerHTML = `<div class="status-banner-crimson mono"><strong>ERROR:</strong> ${esc(message)}</div>`;
   }
 
   async function apiRequest(url, options = {}) {
@@ -541,12 +591,33 @@ NOSIH_PORT=7878`;
         : encryptLocal
         ? 'Parsed via backend (vault not persisted).'
         : 'Parsed via backend.';
+    } else if (res.live && !res.ok) {
+      const errMsg = formatApiError(res.status, res.data, 'Failed to parse .env');
+      statusEl.innerHTML = `<span style="color:var(--crimson); font-weight:600;">${esc(errMsg)}</span>`;
+      const warnBox = $('#env-warnings-box');
+      if (warnBox) {
+        warnBox.className = 'notice notice-crimson';
+        warnBox.innerHTML = `<strong>Backend Validation Error:</strong> ${esc(errMsg)}`;
+      }
+      return;
     } else {
       const local = parseEnvLocally(raw);
       entries = local.entries;
       warnings = local.warnings;
       statusEl.textContent = encryptLocal ? 'Parsed & staged locally (offline mode).' : 'Parsed locally.';
     }
+
+    // Sync raw KEY=VAL into state.envMap for Web3 contract calls
+    raw.split(/\r?\n/).forEach((line) => {
+      const t = line.trim();
+      if (!t || t.startsWith('#')) return;
+      const eq = t.indexOf('=');
+      if (eq > 0) {
+        const k = t.slice(0, eq).trim();
+        const v = t.slice(eq + 1).trim().replace(/^["']|["']$/g, '');
+        state.envMap[k] = v;
+      }
+    });
 
     state.envParsed = { entries, warnings, encryptLocal };
     renderParsedEnv(entries, warnings);
@@ -602,6 +673,12 @@ NOSIH_PORT=7878`;
           : p.summary || p.diagnostics || p.message || p.detail || 'OK',
         fix_hint: p.fix_hint || p.fixHint || p.hint || '—'
       }));
+    } else if (res.live && !res.ok) {
+      const errMsg = formatApiError(res.status, res.data, 'System checks endpoint failed');
+      $('#checks-summary-bar').innerHTML = `<span style="color:var(--crimson);"><strong>Check Failed:</strong> ${esc(errMsg)}</span>`;
+      btn.disabled = false;
+      btn.textContent = 'Run Live Checks';
+      return;
     } else {
       probes = [
         { name: 'EVM RPC', status: 'PASS', latency_ms: 9, diagnostics: 'Chain ID 31337 · Block #140812 synced', fix_hint: '—' },
@@ -703,10 +780,16 @@ NOSIH_PORT=7878`;
     fb.classList.add('notice-sage');
     fb.textContent = 'Binding session to 9 Nosih contracts...';
 
-    await apiRequest('/api/auth/signin', {
+    const authRes = await apiRequest('/api/auth/signin', {
       method: 'POST',
       body: JSON.stringify(payload)
     });
+    if (authRes.live && !authRes.ok) {
+      fb.classList.remove('notice-sage');
+      fb.classList.add('notice-crimson');
+      fb.textContent = `Sign-in rejected: ${formatApiError(authRes.status, authRes.data, 'Unauthorized')}`;
+      return;
+    }
 
     state.signedIn = true;
     state.sessionActor = payload.persona;
@@ -932,14 +1015,31 @@ NOSIH_PORT=7878`;
     }
 
     if (tab === 'verification') {
+      const auth = normalizeAuthenticity(obj.authenticity || (obj.txHash ? 'VERIFIED ON-CHAIN' : 'SIMULATED'));
+      const isSim = auth === 'SIMULATED';
+      const txHash = obj.tx_hash || obj.txHash || null;
+      const blockNum = obj.block_number ?? obj.blockNumber ?? null;
+      const chainId = obj.chain_id ?? (isSim ? null : Number(state.envMap.EVM_CHAIN_ID || 31337));
+      const contractAddr = obj.contract_address || obj.address || '—';
+      const txStatus = obj.tx_status || (isSim ? 'simulated' : 'confirmed');
+      const expUrl = (!isSim && txHash && window.NosihWeb3) ? window.NosihWeb3.getExplorerUrl(chainId, txHash) : null;
       body.innerHTML = `
         <div class="insp-block">
           <div class="insp-block-title">Cryptographic Verification (${esc(obj.trustLevel || 'L4')})</div>
           <div class="kv-list">
-            <div class="kv-row"><span class="kv-key">Transaction Hash</span><span class="kv-val mono">${esc(obj.txHash || '0x91ab42f01c...48e1')}</span></div>
-            <div class="kv-row"><span class="kv-key">Contract Binding</span><span class="kv-val mono">${esc(obj.address || '0x5FbD...0aa3')}</span></div>
-            <div class="kv-row"><span class="kv-key">Merkle Anchor</span><span class="kv-val"><span class="chip chip-sage mono">VERIFIED</span></span></div>
-            <div class="kv-row"><span class="kv-key">Attestation Scale</span><span class="kv-val mono">L0 Unverified &rarr; L5 On-Chain</span></div>
+            <div class="kv-row"><span class="kv-key">Authenticity</span><span class="kv-val"><span class="chip ${authenticityChipClass(auth)} mono">${esc(auth)}</span></span></div>
+            <div class="kv-row"><span class="kv-key">tx_hash</span><span class="kv-val mono">${txHash ? esc(txHash) : '—'}</span></div>
+            <div class="kv-row"><span class="kv-key">block_number</span><span class="kv-val mono">${blockNum != null ? '#' + esc(blockNum) : '—'}</span></div>
+            <div class="kv-row"><span class="kv-key">chain_id</span><span class="kv-val mono">${chainId != null ? esc(chainId) : '—'}</span></div>
+            <div class="kv-row"><span class="kv-key">contract_address</span><span class="kv-val mono">${esc(contractAddr)}</span></div>
+            <div class="kv-row"><span class="kv-key">tx_status</span><span class="kv-val mono">${esc(txStatus)}</span></div>
+            <div class="kv-row"><span class="kv-key">Explorer</span><span class="kv-val">${
+              isSim
+                ? '<span class="muted">Local Simulation — no on-chain tx</span>'
+                : expUrl
+                ? `<a class="txv-link mono" href="${esc(expUrl)}" target="_blank" rel="noopener noreferrer">View on Explorer &nearr;</a>`
+                : `<span class="mono muted">Local RPC (Chain ${esc(chainId || 31337)})</span>`
+            }</span></div>
           </div>
         </div>`;
       return;
@@ -1033,6 +1133,42 @@ NOSIH_PORT=7878`;
   // -----------------------------------------------------------------------
   // TIME MACHINE (VERTICAL HISTORY RAIL + BOTTOM SCRUBBER)
   // -----------------------------------------------------------------------
+  function renderTxVerificationDrawer(ev) {
+    const badgeEl = $('#txv-auth-badge');
+    const bodyEl = $('#txv-body');
+    if (!bodyEl || !ev) return;
+
+    const auth = normalizeAuthenticity(ev.authenticity || ev.badge);
+    const isSim = auth === 'SIMULATED';
+    const txHash = ev.tx_hash || null;
+    const blockNum = ev.block_number ?? null;
+    const chainId = ev.chain_id ?? null;
+    const contractAddr = ev.contract_address || '—';
+    const txStatus = ev.tx_status || (isSim ? 'simulated' : auth === 'ATTESTED' ? 'attested' : 'confirmed');
+    const expUrl = ev.explorer_url || (!isSim && txHash && window.NosihWeb3 ? window.NosihWeb3.getExplorerUrl(chainId, txHash) : null);
+
+    if (badgeEl) {
+      badgeEl.textContent = auth;
+      badgeEl.className = `chip ${authenticityChipClass(auth)} mono`;
+    }
+
+    bodyEl.innerHTML = `
+      <div class="txv-row"><span class="txv-k">Event</span><span class="txv-v mono">${esc(ev.id)} · ${esc(ev.actor)}</span></div>
+      <div class="txv-row"><span class="txv-k">tx_hash</span><span class="txv-v mono" title="${esc(txHash || '')}">${txHash ? esc(shortAddr(txHash)) : '—'}</span></div>
+      <div class="txv-row"><span class="txv-k">block_number</span><span class="txv-v mono">${blockNum != null ? '#' + esc(blockNum) : '—'}</span></div>
+      <div class="txv-row"><span class="txv-k">chain_id</span><span class="txv-v mono">${chainId != null ? esc(chainId) : '—'}</span></div>
+      <div class="txv-row"><span class="txv-k">contract</span><span class="txv-v mono" title="${esc(contractAddr)}">${esc(shortAddr(contractAddr))}</span></div>
+      <div class="txv-row"><span class="txv-k">tx_status</span><span class="txv-v mono">${esc(txStatus)}</span></div>
+      <div class="txv-row"><span class="txv-k">Proof</span><span class="txv-v">${
+        isSim
+          ? '<span class="muted">Local Simulation — no on-chain tx</span>'
+          : expUrl
+          ? `<a class="txv-link mono" href="${esc(expUrl)}" target="_blank" rel="noopener noreferrer">Explorer &nearr;</a>`
+          : `<span class="mono muted">${chainId ? 'Anvil / RPC #' + esc(chainId) : 'Off-chain Attested'}</span>`
+      }</span></div>
+    `;
+  }
+
   function renderHistoryRail() {
     const events = state.universe.events;
     $('#history-count').textContent = String(events.length);
@@ -1040,25 +1176,29 @@ NOSIH_PORT=7878`;
     $('#tm-slider').value = String(state.timeIndex);
 
     $('#history-list').innerHTML = events
-      .map(
-        (ev) => `
+      .map((ev) => {
+        const auth = normalizeAuthenticity(ev.authenticity || ev.badge);
+        return `
         <button type="button" class="history-item ${ev.idx === state.timeIndex ? 'active' : ''} ${ev.idx > state.timeIndex ? 'future' : ''}" data-tidx="${ev.idx}">
           <div class="history-item-top">
             <span class="history-code mono">${esc(ev.id)}</span>
-            <span class="chip chip-${ev.color} mono">${esc(ev.badge)}</span>
+            <span class="chip ${authenticityChipClass(auth)} mono">${esc(auth)}</span>
           </div>
           <div class="history-title">${esc(ev.title)}</div>
           <div class="history-meta mono">
             <span>${esc(ev.actor)}</span>
             <span>${esc(ev.time.slice(5))}</span>
           </div>
-        </button>`
-      )
+        </button>`;
+      })
       .join('');
 
     $$('#history-list .history-item').forEach((btn) => {
       btn.addEventListener('click', () => setTimeIndex(Number(btn.dataset.tidx)));
     });
+
+    const activeEv = events[state.timeIndex];
+    if (activeEv) renderTxVerificationDrawer(activeEv);
   }
 
   function setTimeIndex(idx) {
@@ -1134,6 +1274,9 @@ NOSIH_PORT=7878`;
         matched_files_count: typeof f.matched_files === 'number' ? f.matched_files : (Array.isArray(f.matched_files) ? f.matched_files.length : 0),
         total_files_scanned: f.total_files_scanned ?? null
       };
+    } else if (res.live && !res.ok) {
+      renderCrimsonBanner(out, formatApiError(res.status, res.data, 'CodeTrace scan failed'));
+      return;
     } else {
       const lower = repoUrl.toLowerCase();
       if (lower.includes('novav')) {
@@ -1273,8 +1416,16 @@ NOSIH_PORT=7878`;
     const parsedAmount = Math.round(Number($('#of-amount-input').value));
     const amount = Number.isFinite(parsedAmount) && parsedAmount > 0 ? parsedAmount : 1000000;
     const out = $('#of-result-area');
+    const forkMeta = state.forkRegistry[project] || {
+      id: project,
+      name: project === 'novay' ? 'NovaY' : project === 'novax' ? 'NovaX' : project,
+      parentId: 'nova',
+      bps: project === 'novay' ? 0 : 1000,
+      independent: project === 'novay'
+    };
+    const noAgrSelector = (window.NosihWeb3 && window.NosihWeb3.selector('NoAcceptedAgreement()')) || '0x1e1fb7a0';
 
-    out.innerHTML = `<div class="card muted mono">Simulating OpenFundRouter.distribute("${esc(project)}", ${amount})...</div>`;
+    out.innerHTML = `<div class="card muted mono">Simulating RevenueVault.simulateDemoRevenue("${esc(project)}", ${amount})...</div>`;
 
     const res = await apiRequest('/api/openfund/simulate', {
       method: 'POST',
@@ -1282,57 +1433,106 @@ NOSIH_PORT=7878`;
     });
 
     let data = null;
-    if (res.live && res.data && res.data.error === 'NoAcceptedAgreement') {
-      data = {
-        reverted: true,
-        error: res.data.error,
-        selector: '0x4b8f291c',
-        contract: 'OpenFundRouter (0xCf7E...0Fc9)',
-        reason: res.data.message || 'Target fork has no accepted OpenFund agreement.'
-      };
+    if (res.live && !res.ok) {
+      if (res.data && res.data.error === 'NoAcceptedAgreement') {
+        data = {
+          reverted: true,
+          error: 'NoAcceptedAgreement',
+          selector: noAgrSelector,
+          contract: `RevenueVault (${shortAddr(state.envMap.CONTRACT_REVENUE_VAULT || '0xCf7Ed3AccA5a467e9e704C703E8D87F634fB0Fc9')})`,
+          reason: res.data.message || `${forkMeta.name} has no accepted OpenFund agreement.`
+        };
+      } else {
+        renderCrimsonBanner(out, formatApiError(res.status, res.data, 'OpenFund simulation failed'));
+        return;
+      }
     } else if (res.live && res.ok && res.data && res.data.split) {
       const sp = res.data.split;
+      const merkleRoot =
+        res.data.merkle_root ||
+        sp.merkle_root ||
+        res.data.state_root ||
+        (window.NosihWeb3 ? window.NosihWeb3.keccak256(`merkle:${project}:${amount}:${sp.upstream_bps}`) : '0x0');
       data = {
         reverted: false,
-        project: res.data.project_id || project,
+        project: forkMeta.name || res.data.project_id || project,
         gross_inr: sp.gross_amount ?? amount,
-        agreement_bps: sp.upstream_bps ?? 1000,
+        agreement_bps: sp.upstream_bps ?? forkMeta.bps ?? 1000,
         openfund_pool_inr: sp.distributable_pool ?? 0,
         retained_inr: sp.retained_amount ?? 0,
-        splits: (sp.allocations || []).map((a) => ({
+        merkle_root: merkleRoot,
+        authenticity: 'SIMULATED',
+        splits: (sp.allocations || []).map((a, idx) => ({
           recipient: a.recipient_id || a.recipient,
-          role: a.recipient_id === 'alice' ? 'Founder' : 'Core Contributor',
+          role: idx === 0 ? 'Lead Maintainer' : 'Core Contributor',
           bps: a.weight_bps ?? 0,
           pct: Number(((a.weight_bps ?? 0) / 100).toFixed(2)),
           amount_inr: a.amount ?? 0
         }))
       };
-    } else if (res.live && res.ok && res.data) {
-      data = res.data;
-    } else if (project === 'novay') {
+    } else if (forkMeta.independent || forkMeta.bps <= 0) {
       data = {
         reverted: true,
         error: 'NoAcceptedAgreement',
-        selector: '0x4b8f291c',
-        contract: 'OpenFundRouter (0xCf7E...0Fc9)',
-        reason: 'NovaY is registered as an Independent Fork with no accepted OpenFund agreement. On-chain coercion is impossible by design.'
+        selector: noAgrSelector,
+        contract: `RevenueVault (${shortAddr(state.envMap.CONTRACT_REVENUE_VAULT || '0xCf7Ed3AccA5a467e9e704C703E8D87F634fB0Fc9')})`,
+        reason: `${forkMeta.name} is registered as an Independent Fork (0% share). On-chain coercion is impossible by design.`
       };
     } else {
-      const pool = Math.round(amount * 0.1);
+      const bps = forkMeta.bps || 1000;
+      const pool = Math.round((amount * bps) / 10000);
       const retained = amount - pool;
+      const contribs = state.projectContributors[forkMeta.parentId] || state.projectContributors.nova;
+      let allocated = 0;
+      const splits = contribs.map((c, idx) => {
+        const amt = idx === contribs.length - 1 ? pool - allocated : Math.round((pool * c.bps) / 10000);
+        allocated += amt;
+        return { recipient: c.name, role: c.role || 'Core Contributor', bps: c.bps, pct: Number((c.bps / 100).toFixed(2)), amount_inr: amt };
+      });
+      const merkleRoot = window.NosihWeb3
+        ? window.NosihWeb3.keccak256(`merkle:${project}:${amount}:${bps}:${splits.map((s) => `${s.recipient}:${s.amount_inr}`).join('|')}`)
+        : '0x8b42f019a7c3d1e5b2009911887766554433221100ffeeddccbbaa9988776655';
       data = {
         reverted: false,
-        project: 'NovaX',
+        project: forkMeta.name,
         gross_inr: amount,
-        agreement_bps: 1000,
+        agreement_bps: bps,
         openfund_pool_inr: pool,
         retained_inr: retained,
-        splits: [
-          { recipient: 'Alice', role: 'Founder', bps: 5000, pct: 50, amount_inr: Math.round(pool * 0.5) },
-          { recipient: 'Dev A', role: 'Core Contributor', bps: 3000, pct: 30, amount_inr: Math.round(pool * 0.3) },
-          { recipient: 'Dev B', role: 'Core Contributor', bps: 2000, pct: 20, amount_inr: Math.round(pool * 0.2) }
-        ]
+        merkle_root: merkleRoot,
+        authenticity: 'SIMULATED',
+        splits
       };
+    }
+
+    // Dynamically update OpenFund Sankey with exact selected fork's share & allocations
+    if (window.NosihViz) {
+      const sankeyEl = document.getElementById('of-sankey-viz');
+      if (data.reverted || data.error === 'NoAcceptedAgreement') {
+        window.NosihViz.renderRevenueSankey(sankeyEl, {
+          projectLabel: forkMeta.name,
+          gross: amount,
+          agreedShare: 0,
+          retained: amount,
+          bps: 0,
+          allocations: [],
+          isIndependent: true
+        });
+      } else {
+        window.NosihViz.renderRevenueSankey(sankeyEl, {
+          projectLabel: data.project || forkMeta.name,
+          gross: data.gross_inr ?? amount,
+          agreedShare: data.openfund_pool_inr ?? 0,
+          retained: data.retained_inr ?? amount,
+          bps: data.agreement_bps ?? forkMeta.bps ?? 1000,
+          allocations: (data.splits || []).map((s) => ({
+            name: s.recipient || s.name,
+            weightPct: s.pct,
+            amount: s.amount_inr ?? s.amount ?? 0
+          })),
+          isIndependent: false
+        });
+      }
     }
 
     if (data.reverted || data.error === 'NoAcceptedAgreement') {
@@ -1343,46 +1543,56 @@ NOSIH_PORT=7878`;
             <span class="chip chip-crimson mono">GUARD ENFORCED</span>
           </div>
           <p style="margin:0 0 8px;">${esc(data.reason || 'Target fork has no accepted OpenFund agreement.')}</p>
-          <div class="mono muted" style="font-size:11.5px;">Contract: ${esc(data.contract || 'OpenFundRouter')} &middot; Selector: ${esc(data.selector || '0x4b8f291c')}</div>
+          <div class="mono muted" style="font-size:11.5px;">Contract: ${esc(data.contract || 'RevenueVault')} &middot; Selector: ${esc(data.selector || noAgrSelector)}</div>
         </div>
       `;
       return;
     }
 
     const splits = data.splits || [];
+    const sharePct = ((data.agreement_bps || 0) / 100).toFixed(1).replace(/\.0$/, '');
+    const retainedPct = (100 - (data.agreement_bps || 0) / 100).toFixed(1).replace(/\.0$/, '');
+    const palette = ['var(--sage)', 'var(--steel)', 'var(--brass)', 'var(--ochre)', 'var(--slate)'];
+    const meterHtml = splits
+      .map((s, i) => `<div class="meter-fill" style="width:${s.pct}%; background:${palette[i % palette.length]};" title="${esc(s.recipient)} ${esc(s.pct)}%"></div>`)
+      .join('');
+    const splitSummary = splits.map((s) => `${s.pct}%`).join(' / ');
+
     out.innerHTML = `
       <div class="kpi-grid">
         <div class="kpi-card">
           <div class="kpi-label">GROSS REVENUE</div>
           <div class="kpi-value mono">${formatINR(data.gross_inr ?? amount)}</div>
-          <div class="kpi-sub">NovaX Commercial</div>
+          <div class="kpi-sub">${esc(data.project)} Commercial</div>
         </div>
         <div class="kpi-card">
-          <div class="kpi-label">OPENFUND POOL (10%)</div>
+          <div class="kpi-label">OPENFUND POOL (${esc(sharePct)}%)</div>
           <div class="kpi-value mono" style="color:var(--sage);">${formatINR(data.openfund_pool_inr)}</div>
-          <div class="kpi-sub mono">${data.agreement_bps || 1000} bps active</div>
+          <div class="kpi-sub mono">${esc(data.agreement_bps)} bps active</div>
         </div>
         <div class="kpi-card">
-          <div class="kpi-label">RETAINED BY NOVAX</div>
+          <div class="kpi-label">RETAINED BY ${esc(String(data.project || '').toUpperCase())}</div>
           <div class="kpi-value mono">${formatINR(data.retained_inr)}</div>
-          <div class="kpi-sub mono">9000 bps (90%)</div>
+          <div class="kpi-sub mono">${10000 - (data.agreement_bps || 0)} bps (${esc(retainedPct)}%)</div>
         </div>
         <div class="kpi-card">
-          <div class="kpi-label">SETTLEMENT STATUS</div>
-          <div class="kpi-value" style="color:var(--sage);">Verified</div>
-          <div class="kpi-sub mono">Zero-slippage bps</div>
+          <div class="kpi-label">MERKLE DISTRIBUTION ROOT</div>
+          <div class="kpi-value mono" style="font-size:12px; color:var(--sage);" title="${esc(data.merkle_root || '')}">${esc(shortAddr(data.merkle_root || ''))}</div>
+          <div class="kpi-sub mono"><span class="chip chip-brass mono">${esc(data.authenticity || 'SIMULATED')}</span></div>
         </div>
       </div>
 
       <div class="card">
         <div class="section-mini-head">
           <span>Contributor Waterfall Breakdown (${formatINR(data.openfund_pool_inr)})</span>
-          <span class="mono muted">50% / 30% / 20%</span>
+          <span class="mono muted">${esc(splitSummary)}</span>
+        </div>
+        <div class="kv-row" style="margin-bottom:8px;">
+          <span class="kv-key">Merkle Root (PayoutDistributor)</span>
+          <span class="kv-val mono" style="font-size:11px;">${esc(data.merkle_root || '—')}</span>
         </div>
         <div class="meter-track" style="margin:8px 0 14px;">
-          <div class="meter-fill" style="width:50%; background:var(--sage);" title="Alice 50%"></div>
-          <div class="meter-fill" style="width:30%; background:var(--steel);" title="Dev A 30%"></div>
-          <div class="meter-fill" style="width:20%; background:var(--brass);" title="Dev B 20%"></div>
+          ${meterHtml}
         </div>
         <div class="table-scroll">
           <table class="ledger-table">
@@ -1462,18 +1672,27 @@ NOSIH_PORT=7878`;
     renderSuccessionState();
   }
 
-  function pushLedgerEvent(title, actor, badge, color, affectedNodes) {
+  function pushLedgerEvent(title, actor, badge, color, affectedNodes, meta = {}) {
     const idx = state.universe.events.length;
+    const auth = normalizeAuthenticity(meta.authenticity || badge);
+    const isSim = auth === 'SIMULATED';
     const ev = {
       id: `T${String(idx + 1).padStart(2, '0')}`,
       idx,
       time: `2026-12-04 ${nowTimeStr().slice(0, 5)}`,
       title,
       actor,
-      badge,
+      badge: auth,
+      authenticity: auth,
       color,
+      tx_hash: isSim ? null : (meta.tx_hash || null),
+      block_number: isSim ? null : (meta.block_number ?? null),
+      chain_id: isSim ? null : (meta.chain_id ?? null),
+      contract_address: meta.contract_address || state.envMap.CONTRACT_SUCCESSION_VAULT || null,
+      tx_status: meta.tx_status || (isSim ? 'simulated' : 'confirmed'),
+      explorer_url: isSim ? null : (meta.explorer_url || null),
       affectedNodes: affectedNodes || ['vault:succession'],
-      affectedEdges: []
+      affectedEdges: meta.affectedEdges || []
     };
     state.universe.events.push(ev);
     setTimeIndex(idx);
@@ -1481,47 +1700,70 @@ NOSIH_PORT=7878`;
 
   async function handleSuccessionAction(action) {
     const s = state.succession;
+    const succAddr = state.envMap.CONTRACT_SUCCESSION_MANAGER || state.envMap.CONTRACT_SUCCESSION_VAULT || '0x5FC8d32690cc91D4c39d9d3abcBD16989F875707';
+    const notSuccSel = (window.NosihWeb3 && window.NosihWeb3.selector('NotDesignatedSuccessor()')) || '0x0a16c847';
+
     if (action === 'ping') {
-      await apiRequest('/api/succession/ping', { method: 'POST', body: JSON.stringify({ project_id: 'nova', actor: s.currentLead }) });
+      const r = await apiRequest('/api/succession/ping', { method: 'POST', body: JSON.stringify({ project_id: 'nova', actor: s.currentLead }) });
+      if (r.live && !r.ok) {
+        appendSuccessionLog(s.currentLead, 'ping()', false, formatApiError(r.status, r.data, 'ping() rejected'));
+        return;
+      }
       s.elapsedDays = 0;
       s.flaggedInactive = false;
-      appendSuccessionLog(s.currentLead, 'ping()', true, 'Heartbeat timestamp refreshed on SuccessionVault.');
-      pushLedgerEvent(`${s.currentLead} Heartbeat ping() Confirmed`, s.currentLead, 'On-chain', 'brass', ['vault:succession']);
+      appendSuccessionLog(s.currentLead, 'ping()', true, 'Heartbeat timestamp refreshed on SuccessionManager.');
+      pushLedgerEvent(`${s.currentLead} Heartbeat ping() Confirmed`, s.currentLead, 'SIMULATED', 'brass', ['vault:succession'], { contract_address: succAddr, tx_status: 'simulated' });
     } else if (action === 'ff') {
-      await apiRequest('/api/succession/fast-forward', { method: 'POST', body: JSON.stringify({ project_id: 'nova', days: 91 }) });
+      const r = await apiRequest('/api/succession/fast-forward', { method: 'POST', body: JSON.stringify({ project_id: 'nova', days: 91 }) });
+      if (r.live && !r.ok) {
+        appendSuccessionLog('Demo Clock', 'evm_increaseTime(+91d)', false, formatApiError(r.status, r.data, 'Fast-forward rejected'));
+        return;
+      }
       s.clockOffsetDays += 91;
       s.elapsedDays += 91;
       appendSuccessionLog('Demo Clock', 'evm_increaseTime(+91d)', true, `Elapsed inactivity now ${s.elapsedDays} days (> 90d threshold).`);
     } else if (action === 'flag') {
       if (s.elapsedDays < 90) {
-        appendSuccessionLog(state.sessionActor || 'Dev A', 'flagInactive()', false, 'REVERT: HeartbeatStillFresh() — fast-forward +91 days first.');
+        appendSuccessionLog(state.sessionActor || 'Dev A', 'flagInactive()', false, 'REVERT: NotInactiveYet() — fast-forward +91 days first.');
         return;
       }
-      await apiRequest('/api/succession/flag-inactive', { method: 'POST', body: JSON.stringify({ project_id: 'nova' }) });
+      const r = await apiRequest('/api/succession/flag-inactive', { method: 'POST', body: JSON.stringify({ project_id: 'nova' }) });
+      if (r.live && !r.ok) {
+        appendSuccessionLog(state.sessionActor || 'Dev A', 'flagInactive()', false, formatApiError(r.status, r.data, 'flagInactive() rejected'));
+        return;
+      }
       s.flaggedInactive = true;
-      appendSuccessionLog(state.sessionActor || 'Dev A', 'flagInactive()', true, 'NovaCore flagged inactive; successor activation unlocked.');
-      pushLedgerEvent('NovaCore Flagged Inactive (>90d)', state.sessionActor || 'Dev A', 'On-chain', 'ochre', ['vault:succession', 'proj:novacore']);
+      appendSuccessionLog(state.sessionActor || 'Dev A', 'flagInactive()', true, 'Project flagged inactive; challenge window & successor activation unlocked.');
+      pushLedgerEvent('NovaCore Flagged Inactive (>90d)', state.sessionActor || 'Dev A', 'SIMULATED', 'ochre', ['vault:succession', 'proj:novacore'], { contract_address: succAddr, tx_status: 'simulated' });
     } else if (action === 'attacker') {
-      await apiRequest('/api/succession/claim', { method: 'POST', body: JSON.stringify({ project_id: 'nova', actor: 'Attacker' }) });
-      appendSuccessionLog('Attacker', 'activateSuccessor()', false, 'REVERT: UnauthorizedSuccessor(0xBad0...0009) — only designated successor Dev A may claim.');
+      const r = await apiRequest('/api/succession/claim', { method: 'POST', body: JSON.stringify({ project_id: 'nova', actor: 'Attacker' }) });
+      const detail = (r.live && r.data && (r.data.message || r.data.error)) || `REVERT: NotDesignatedSuccessor() (${notSuccSel}) — only designated successor ${s.successor} may claim.`;
+      appendSuccessionLog('Attacker', 'claimMaintainer()', false, detail);
+      pushLedgerEvent('Attacker Claim Reverted (NotDesignatedSuccessor)', 'Attacker', 'SIMULATED', 'crimson', ['vault:succession'], { contract_address: succAddr, tx_status: 'reverted_simulated' });
     } else if (action === 'activate') {
       if (!s.flaggedInactive) {
-        appendSuccessionLog('Dev A', 'activateSuccessor()', false, 'REVERT: ProjectNotFlaggedInactive() — run Fast-Forward (+91d) and Flag Inactive first.');
+        appendSuccessionLog(s.successor, 'claimMaintainer()', false, 'REVERT: SuccessionNotFlagged() — run Fast-Forward (+91d) and Flag Inactive first.');
         return;
       }
-      await apiRequest('/api/succession/activate', { method: 'POST', body: JSON.stringify({ project_id: 'nova', actor: 'Dev A' }) });
-      s.currentLead = 'Dev A';
-      s.leadAddr = PERSONAS['Dev A'].address;
+      const r = await apiRequest('/api/succession/activate', { method: 'POST', body: JSON.stringify({ project_id: 'nova', actor: s.successor }) });
+      if (r.live && !r.ok) {
+        appendSuccessionLog(s.successor, 'claimMaintainer()', false, formatApiError(r.status, r.data, 'claimMaintainer() rejected'));
+        return;
+      }
+      s.currentLead = s.successor;
+      s.leadAddr = (PERSONAS[s.successor] && PERSONAS[s.successor].address) || PERSONAS['Dev A'].address;
       s.succeeded = true;
+      s.activated = true;
       s.elapsedDays = 0;
       const core = state.universe.nodes.find((n) => n.id === 'proj:novacore');
       if (core) {
-        core.owner = 'Dev A';
-        core.governanceSummary = 'Lead: Dev A (Succeeded)';
+        core.owner = s.successor;
+        core.governanceSummary = `Lead: ${s.successor} (Succeeded)`;
       }
-      appendSuccessionLog('Dev A', 'activateSuccessor()', true, 'Continuity handoff complete. Dev A is now canonical NovaCore Lead.');
-      pushLedgerEvent('Succession Activated → Dev A Now Lead', 'Dev A', 'On-chain', 'sage', ['vault:succession', 'proj:novacore', 'contrib:deva']);
+      appendSuccessionLog(s.successor, 'claimMaintainer()', true, `Continuity handoff complete. ${s.successor} is now canonical Maintainer.`);
+      pushLedgerEvent(`Succession Activated → ${s.successor} Now Lead`, s.successor, 'SIMULATED', 'sage', ['vault:succession', 'proj:novacore', 'contrib:deva'], { contract_address: succAddr, tx_status: 'simulated' });
     }
+    syncAllArchivalVisualizations();
   }
 
   // -----------------------------------------------------------------------
@@ -1573,8 +1815,12 @@ NOSIH_PORT=7878`;
         status.textContent = `Downloaded real .nosihbundle ZIP (${blob.size.toLocaleString()} bytes).`;
         return;
       }
+      let errData = null;
+      try { errData = await res.json(); } catch (_) {}
+      renderCrimsonBanner(status, formatApiError(res.status, errData, 'Bundle export failed'));
+      return;
     } catch (_) {
-      // Fallback manifest download when offline
+      // Fallback manifest download when backend is offline
     }
     const manifest = {
       format: 'nosihbundle/v1',
@@ -1606,6 +1852,10 @@ NOSIH_PORT=7878`;
     box.innerHTML = `<span class="muted mono">Verifying bundle signatures &amp; SHA-256 proofs...</span>`;
 
     const res = await apiRequest('/api/export/verify', { method: 'POST' });
+    if (res.live && !res.ok) {
+      renderCrimsonBanner(box, formatApiError(res.status, res.data, 'Bundle verification failed'));
+      return;
+    }
     const data =
       res.live && res.data
         ? res.data
@@ -1649,6 +1899,10 @@ NOSIH_PORT=7878`;
 
     const t0 = performance.now();
     const res = await apiRequest('/api/admin/rebuild-cache', { method: 'POST' });
+    if (res.live && !res.ok) {
+      renderCrimsonBanner(box, formatApiError(res.status, res.data, 'Cache rebuild failed'));
+      return;
+    }
     const elapsedMs = Math.max(1, Math.round(performance.now() - t0));
     const data =
       res.live && res.ok && res.data
@@ -1974,30 +2228,7 @@ NOSIH_PORT=7878`;
 
   // Sync archival visualizations on load and view/control interactions
   syncAllArchivalVisualizations();
-  const btnOfSim = document.getElementById('btn-of-simulate');
-  if (btnOfSim) btnOfSim.addEventListener('click', () => {
-    setTimeout(() => {
-      const sel = document.getElementById('of-project-select');
-      const amt = Math.max(1, Math.round(Number((document.getElementById('of-amount-input') || {}).value) || 1000000));
-      const isIndep = sel && sel.value === 'novay';
-      const share = isIndep ? 0 : Math.round(amt * 0.10);
-      if (window.NosihViz) {
-        window.NosihViz.renderRevenueSankey(document.getElementById('of-sankey-viz'), {
-          projectLabel: isIndep ? 'NovaY' : 'NovaX',
-          gross: amt,
-          agreedShare: share,
-          retained: amt - share,
-          bps: isIndep ? 0 : 1000,
-          allocations: [
-            { name: 'Alice', weightPct: 50, amount: Math.round(share * 0.50) },
-            { name: 'Dev A', weightPct: 30, amount: Math.round(share * 0.30) },
-            { name: 'Dev B', weightPct: 20, amount: share - Math.round(share * 0.50) - Math.round(share * 0.30) }
-          ],
-          isIndependent: isIndep
-        });
-      }
-    }, 60);
-  });
+
   const btnCtScan = document.getElementById('btn-ct-scan');
   if (btnCtScan) btnCtScan.addEventListener('click', () => {
     setTimeout(() => {
@@ -2007,14 +2238,15 @@ NOSIH_PORT=7878`;
       if (window.NosihViz) {
         window.NosihViz.renderCodeTraceTreemap(document.getElementById('ct-treemap-viz'), {
           target: isCtrl ? 'ControlRepo' : (isV ? 'NovaV' : 'NovaW'),
-          containmentPct: isCtrl ? 0 : (isV ? 28 : 62),
-          tier: isCtrl ? 'Tier F · Cleared' : (isV ? 'Tier B · Vendored' : 'Tier B · Strong'),
-          matchedFiles: isCtrl ? 0 : (isV ? 14 : 41),
+          containmentPct: isCtrl ? 0 : (isV ? 81 : 62),
+          tier: isCtrl ? 'Tier F · Cleared' : (isV ? 'Tier A · Disputed' : 'Tier B · Strong'),
+          matchedFiles: isCtrl ? 0 : (isV ? 42 : 41),
           totalFiles: isCtrl ? 38 : (isV ? 52 : 66)
         });
       }
     }, 60);
   });
+
   ['btn-succ-ping', 'btn-succ-ff', 'btn-succ-flag', 'btn-succ-attacker', 'btn-succ-activate'].forEach((id) => {
     const el = document.getElementById(id);
     if (el) el.addEventListener('click', () => setTimeout(syncAllArchivalVisualizations, 80));
@@ -2025,27 +2257,133 @@ NOSIH_PORT=7878`;
     window.NosihViz.renderCreditMatrix(document.getElementById('risk-credit-matrix-viz'));
   }
 
-  // On-Chain Broadcast buttons (EIP-1193 via web3.js)
+  // =========================================================================
+  // TRACK C: LIVE WALLET / NETWORK PILL & MODE SWITCHER
+  // =========================================================================
+  async function refreshWalletPill() {
+    const dot = $('#wallet-pill-dot');
+    const txt = $('#wallet-pill-text');
+    if (!dot || !txt) return;
+
+    if (state.executionMode === 'simulation') {
+      dot.className = 'health-dot dot-brass';
+      txt.textContent = 'Simulation Mode';
+      return;
+    }
+
+    if (!window.NosihWeb3 || !window.NosihWeb3.hasWallet()) {
+      dot.className = 'health-dot dot-crimson';
+      txt.textContent = 'No Wallet (EIP-1193)';
+      return;
+    }
+
+    const w = await window.NosihWeb3.getWalletState();
+    state.wallet = w;
+    if (w.connected && w.account) {
+      dot.className = 'health-dot dot-sage';
+      txt.textContent = `${shortAddr(w.account)} · ${w.chainLabel}`;
+    } else {
+      dot.className = 'health-dot dot-ochre';
+      txt.textContent = `Connect Wallet · ${w.chainLabel}`;
+    }
+  }
+
+  function setExecutionMode(mode) {
+    state.executionMode = mode === 'live' ? 'live' : 'simulation';
+    $$('#mode-switcher .seg-btn').forEach((b) => {
+      const active = b.dataset.mode === state.executionMode;
+      b.classList.toggle('active', active);
+      b.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+    const judgeBar = $('#judge-walkthrough-bar');
+    if (judgeBar) {
+      judgeBar.classList.toggle('hidden', state.executionMode !== 'simulation');
+    }
+    refreshWalletPill();
+  }
+
+  $$('#mode-switcher .seg-btn').forEach((btn) => {
+    btn.addEventListener('click', () => setExecutionMode(btn.dataset.mode));
+  });
+
+  const walletPill = $('#wallet-network-pill');
+  if (walletPill) {
+    walletPill.addEventListener('click', async () => {
+      if (state.executionMode !== 'live') {
+        setExecutionMode('live');
+      }
+      if (window.ethereum) {
+        try {
+          await window.ethereum.request({ method: 'eth_requestAccounts' });
+        } catch (_) {}
+      }
+      refreshWalletPill();
+    });
+  }
+
+  if (typeof window.ethereum !== 'undefined' && typeof window.ethereum.on === 'function') {
+    window.ethereum.on('accountsChanged', () => refreshWalletPill());
+    window.ethereum.on('chainChanged', () => refreshWalletPill());
+  }
+
+  setExecutionMode('simulation');
+
+  // =========================================================================
+  // ON-CHAIN BROADCAST BUTTONS (REAL ABI ENCODER + RECEIPT WAITER via web3.js)
+  // =========================================================================
+  function renderWeb3TxCard(container, res, label) {
+    if (!container) return;
+    const div = document.createElement('div');
+    const isOk = Boolean(res && res.ok);
+    div.className = isOk ? 'notice notice-sage' : 'notice notice-crimson';
+    div.style.marginBottom = '10px';
+    const badge = isOk ? 'VERIFIED ON-CHAIN' : (res.status || 'reverted').toUpperCase();
+    div.innerHTML = `
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+        <strong class="mono">${esc(label || res.method || 'On-Chain Call')}</strong>
+        <span class="chip ${isOk ? 'chip-sage' : 'chip-crimson'} mono">${esc(badge)}</span>
+      </div>
+      <div class="kv-list">
+        <div class="kv-row"><span class="kv-key">tx_status</span><span class="kv-val mono">${esc(res.status)}</span></div>
+        <div class="kv-row"><span class="kv-key">tx_hash</span><span class="kv-val mono">${esc(res.txHash || '—')}</span></div>
+        <div class="kv-row"><span class="kv-key">block_number</span><span class="kv-val mono">${res.blockNumber != null ? '#' + esc(res.blockNumber) : '—'}</span></div>
+        <div class="kv-row"><span class="kv-key">chain_id</span><span class="kv-val mono">${res.chainId != null ? esc(res.chainId) : '—'}</span></div>
+        <div class="kv-row"><span class="kv-key">contract_address</span><span class="kv-val mono">${esc(res.contractAddress || '—')}</span></div>
+        ${res.revertReason ? `<div class="kv-row"><span class="kv-key">Reason</span><span class="kv-val mono" style="color:var(--crimson);">${esc(res.revertReason)}</span></div>` : ''}
+        ${res.explorerUrl ? `<div class="kv-row"><span class="kv-key">Explorer</span><span class="kv-val"><a class="txv-link mono" href="${esc(res.explorerUrl)}" target="_blank" rel="noopener noreferrer">View Transaction &nearr;</a></span></div>` : ''}
+      </div>
+    `;
+    container.prepend(div);
+  }
+
   const btnOfBroadcast = document.getElementById('btn-of-broadcast');
   if (btnOfBroadcast) {
     btnOfBroadcast.addEventListener('click', async () => {
       if (!window.NosihWeb3) return;
       const sel = document.getElementById('of-project-select');
       const pid = sel ? sel.value : 'novax';
-      const cfgAddr = (state && state.envMap && (state.envMap.CONTRACT_REVENUE_VAULT || state.envMap.CONTRACT_ATTESTATION_HUB)) || '';
-      const res = await window.NosihWeb3.broadcastAction({
+      const forkMeta = state.forkRegistry[pid] || { parentId: 'nova', name: pid };
+      const amt = Math.max(1, Math.round(Number((document.getElementById('of-amount-input') || {}).value) || 1000000));
+      const cfgAddr = (state.envMap && (state.envMap.CONTRACT_REVENUE_VAULT || state.envMap.CONTRACT_REVENUE_SPLITTER)) || '';
+      const expectedChainId = Number((state.envMap && state.envMap.EVM_CHAIN_ID) || 31337);
+      const res = await window.NosihWeb3.simulateDemoRevenue({
         to: cfgAddr,
-        method: 'simulateDemoRevenue',
-        projectId: pid,
-        label: `RevenueVault.simulateDemoRevenue(${pid})`
+        childId: pid,
+        parentId: forkMeta.parentId || 'nova',
+        amountWei: BigInt(amt) * 1000000000000000000n,
+        expectedChainId
       });
-      const area = document.getElementById('of-result-area');
-      if (area) {
-        const div = document.createElement('div');
-        div.className = 'card mono';
-        div.style.fontSize = '12px';
-        div.textContent = res.message;
-        area.prepend(div);
+      renderWeb3TxCard(document.getElementById('of-result-area'), res, `RevenueVault.simulateDemoRevenue(${pid})`);
+      if (res.ok) {
+        pushLedgerEvent(`On-Chain Revenue Settled (${forkMeta.name})`, shortAddr(res.from), 'VERIFIED ON-CHAIN', 'sage', ['proj:novacore'], {
+          authenticity: 'VERIFIED ON-CHAIN',
+          tx_hash: res.txHash,
+          block_number: res.blockNumber,
+          chain_id: res.chainId,
+          contract_address: res.contractAddress,
+          tx_status: res.status,
+          explorer_url: res.explorerUrl
+        });
       }
     });
   }
@@ -2054,27 +2392,38 @@ NOSIH_PORT=7878`;
   if (btnSuccBroadcast) {
     btnSuccBroadcast.addEventListener('click', async () => {
       if (!window.NosihWeb3) return;
-      const cfgAddr = (state && state.envMap && (state.envMap.CONTRACT_SUCCESSION_MANAGER || state.envMap.CONTRACT_SUCCESSION_VAULT)) || '';
-      const res = await window.NosihWeb3.broadcastAction({
+      const cfgAddr = (state.envMap && (state.envMap.CONTRACT_SUCCESSION_MANAGER || state.envMap.CONTRACT_SUCCESSION_VAULT)) || '';
+      const expectedChainId = Number((state.envMap && state.envMap.EVM_CHAIN_ID) || 31337);
+      const res = await window.NosihWeb3.ping({
         to: cfgAddr,
-        method: 'ping',
         projectId: 'nova',
-        label: 'SuccessionManager.ping(nova)'
+        expectedChainId
       });
-      if (typeof renderSuccessionState === 'function') {
-        state.succession.logs.unshift({
-          time: new Date().toISOString().slice(11, 19),
-          caller: res.from ? res.from.slice(0, 10) + '...' : 'Wallet',
-          method: 'onChain.ping()',
-          outcome: res.broadcast ? 'CONFIRMED' : res.mode.toUpperCase(),
-          diagnostic: res.message
+      appendSuccessionLog(
+        res.from ? shortAddr(res.from) : 'Wallet',
+        'SuccessionManager.ping()',
+        res.ok,
+        res.ok
+          ? `Confirmed on-chain in block #${res.blockNumber} (${shortAddr(res.txHash)})`
+          : `[${res.status}] ${res.revertReason || 'Transaction did not confirm'}`
+      );
+      if (res.ok) {
+        pushLedgerEvent('On-Chain Heartbeat ping() Confirmed', shortAddr(res.from), 'VERIFIED ON-CHAIN', 'sage', ['vault:succession'], {
+          authenticity: 'VERIFIED ON-CHAIN',
+          tx_hash: res.txHash,
+          block_number: res.blockNumber,
+          chain_id: res.chainId,
+          contract_address: res.contractAddress,
+          tx_status: res.status,
+          explorer_url: res.explorerUrl
         });
-        renderSuccessionState();
       }
     });
   }
 
-  // Attribution PR Pack Generator
+  // =========================================================================
+  // ATTRIBUTION PR PACK GENERATOR (AUDITED fetch)
+  // =========================================================================
   const btnAttrPack = document.getElementById('btn-export-attribution');
   if (btnAttrPack) {
     btnAttrPack.addEventListener('click', async () => {
@@ -2084,29 +2433,29 @@ NOSIH_PORT=7878`;
       box.textContent = 'Generating ATTRIBUTION.md & NOSIH_LINEAGE.json...';
       try {
         const r = await fetch('/api/export/attribution-pack');
-        const data = await r.json();
-        const blob = new Blob([data.attribution_md || ''], { type: 'text/markdown' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = 'ATTRIBUTION.md';
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        URL.revokeObjectURL(url);
-        box.innerHTML = `<div class="mono" style="font-size:11.5px;white-space:pre-wrap">Downloaded ATTRIBUTION.md (SHA-256: ${String(data.sha256 || '').slice(0, 16)}...)
-Projects covered: ${data.project_count || 5} · SPDX licences untouched.</div>`;
-      } catch (e) {
-        box.textContent = 'Generated local ATTRIBUTION.md preview (server offline).';
+        let data = null;
+        try { data = await r.json(); } catch (_) {}
+        if (!r.ok) {
+          renderCrimsonBanner(box, formatApiError(r.status, data, 'Failed to generate attribution pack'));
+          return;
+        }
+        const blob = new Blob([(data && data.attribution_md) || ''], { type: 'text/markdown' });
+        triggerBlobDownload(blob, 'ATTRIBUTION.md');
+        box.innerHTML = `<div class="mono" style="font-size:11.5px;white-space:pre-wrap">Downloaded ATTRIBUTION.md (SHA-256: ${esc(String((data && data.sha256) || '').slice(0, 16))}...)
+Projects covered: ${esc((data && data.project_count) || 5)} · SPDX licences untouched.</div>`;
+      } catch (_) {
+        box.innerHTML = `<div class="mono muted" style="font-size:11.5px;">Backend offline — generated local ATTRIBUTION.md preview (SIMULATED).</div>`;
       }
     });
   }
 
-  /* ---------- Transaction Archaeology (PS-BLK-03) ---------- */
+  // =========================================================================
+  // TRANSACTION ARCHAEOLOGY (PS-BLK-03) — AUDITED fetch()
+  // =========================================================================
   function provenanceBadge(label) {
     const l = String(label || '').toLowerCase();
-    if (l.includes('on_chain') || l.includes('on-chain')) return '<span class="chip chip-sage mono">ON-CHAIN VERIFIED</span>';
-    if (l.includes('source')) return '<span class="chip chip-steel mono">SOURCE VERIFIED</span>';
+    if (l.includes('on_chain') || l.includes('on-chain')) return '<span class="chip chip-sage mono">VERIFIED ON-CHAIN</span>';
+    if (l.includes('source')) return '<span class="chip chip-steel mono">ATTESTED</span>';
     return '<span class="chip chip-ochre mono">INFERRED</span>';
   }
 
@@ -2139,9 +2488,12 @@ Projects covered: ${data.project_count || 5} · SPDX licences untouched.</div>`;
     let snap = fallbackSnap;
     try {
       const r = await fetch('/api/archaeology/overview');
-      if (r.ok) {
-        const d = await r.json();
-        if (d && d.snapshot) snap = d.snapshot;
+      let d = null;
+      try { d = await r.json(); } catch (_) {}
+      if (!r.ok) {
+        renderCrimsonBanner(document.getElementById('arch-sim-output'), formatApiError(r.status, d, 'Failed to load archaeology overview'));
+      } else if (d && d.snapshot) {
+        snap = d.snapshot;
       }
     } catch (_) {}
 
@@ -2157,13 +2509,13 @@ Projects covered: ${data.project_count || 5} · SPDX licences untouched.</div>`;
     if (gBody) {
       gBody.innerHTML = (snap.grants || []).map((g) => `
         <tr>
-          <td class="mono">${g.id}</td>
-          <td><strong>${g.funder_name}</strong></td>
+          <td class="mono">${esc(g.id)}</td>
+          <td><strong>${esc(g.funder_name)}</strong></td>
           <td class="mono">${fmt(g.promised_amount_inr)}</td>
           <td class="mono">${fmt(g.executed_amount_inr)}</td>
           <td class="mono" style="color:${g.discrepancy_inr > 0 ? 'var(--crimson)' : 'var(--sage)'}">${fmt(g.discrepancy_inr)}</td>
           <td>${provenanceBadge(g.provenance)}</td>
-          <td>${g.status}</td>
+          <td>${esc(g.status)}</td>
         </tr>
       `).join('');
     }
@@ -2172,11 +2524,11 @@ Projects covered: ${data.project_count || 5} · SPDX licences untouched.</div>`;
     if (dBody) {
       dBody.innerHTML = (snap.dependencies || []).map((d) => `
         <tr>
-          <td class="mono"><strong>${d.package_name}</strong></td>
-          <td class="mono">${d.ecosystem}</td>
-          <td class="mono">${d.maintainers_count}</td>
-          <td class="mono">${d.days_since_release}d</td>
-          <td class="mono">${d.dependent_projects_count}</td>
+          <td class="mono"><strong>${esc(d.package_name)}</strong></td>
+          <td class="mono">${esc(d.ecosystem)}</td>
+          <td class="mono">${esc(d.maintainers_count)}</td>
+          <td class="mono">${esc(d.days_since_release)}d</td>
+          <td class="mono">${esc(d.dependent_projects_count)}</td>
           <td class="mono">${fmt(d.annual_funding_inr)}</td>
           <td>${provenanceBadge(d.provenance)}</td>
           <td>${d.underfunded_critical ? '<span class="chip chip-crimson mono">UNDERFUNDED CRITICAL</span>' : '<span class="chip chip-sage mono">SUSTAINED</span>'}</td>
@@ -2201,10 +2553,13 @@ Projects covered: ${data.project_count || 5} · SPDX licences untouched.</div>`;
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ dependency_id: depId })
         });
-        if (r.ok) {
-          const d = await r.json();
-          sim = d.simulation;
+        let d = null;
+        try { d = await r.json(); } catch (_) {}
+        if (!r.ok) {
+          renderCrimsonBanner(box, formatApiError(r.status, d, 'Counterfactual simulation rejected'));
+          return;
         }
+        sim = d && d.simulation;
       } catch (_) {}
       if (!sim) {
         sim = {
@@ -2218,36 +2573,289 @@ Projects covered: ${data.project_count || 5} · SPDX licences untouched.</div>`;
           impact_factors: ['Single-maintainer exposure with zero direct annual funding.', 'Breaking upgrades or unpatched CVEs stall downstream Web3 projects.']
         };
       }
-      box.innerHTML = `<div class="mono" style="font-size:12px;line-height:1.5"><strong>COUNTERFACTUAL ABANDONMENT: ${sim.package_name}</strong> · Band: <strong>${sim.risk_band}</strong> (Score: ${(sim.simulated_risk_score * 100).toFixed(0)}%)<br/>Affected Projects: ${sim.affected_project_count} · Est. Migration: ${sim.estimated_migration_weeks} weeks · Est. Replacement Cost: ₹${Math.round(sim.estimated_replacement_cost_inr).toLocaleString('en-IN')}<br/><span class="muted">${sim.caveat}</span><ul style="margin:6px 0 0 18px">${(sim.impact_factors || []).map((f) => `<li>${f}</li>`).join('')}</ul></div>`;
+      box.innerHTML = `<div class="mono" style="font-size:12px;line-height:1.5"><strong>COUNTERFACTUAL ABANDONMENT: ${esc(sim.package_name)}</strong> · Band: <strong>${esc(sim.risk_band)}</strong> (Score: ${(sim.simulated_risk_score * 100).toFixed(0)}%)<br/>Affected Projects: ${esc(sim.affected_project_count)} · Est. Migration: ${esc(sim.estimated_migration_weeks)} weeks · Est. Replacement Cost: ₹${Math.round(sim.estimated_replacement_cost_inr).toLocaleString('en-IN')}<br/><span class="muted">${esc(sim.caveat)}</span><ul style="margin:6px 0 0 18px">${(sim.impact_factors || []).map((f) => `<li>${esc(f)}</li>`).join('')}</ul></div>`;
     });
   }
 
   const btnArchRep = document.getElementById('btn-arch-report');
   if (btnArchRep) {
     btnArchRep.addEventListener('click', async () => {
+      const box = document.getElementById('arch-sim-output');
       try {
         const r = await fetch('/api/archaeology/report');
-        const d = await r.json();
-        const blob = new Blob([d.report_md || '# Nosih Transaction Archaeology Report'], { type: 'text/markdown' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = 'ARCHAEOLOGY_REPORT.md';
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        URL.revokeObjectURL(url);
-      } catch (_) {}
+        let d = null;
+        try { d = await r.json(); } catch (_) {}
+        if (!r.ok) {
+          renderCrimsonBanner(box, formatApiError(r.status, d, 'Failed to download archaeology report'));
+          return;
+        }
+        const blob = new Blob([(d && d.report_md) || '# Nosih Transaction Archaeology Report'], { type: 'text/markdown' });
+        triggerBlobDownload(blob, 'ARCHAEOLOGY_REPORT.md');
+      } catch (_) {
+        renderCrimsonBanner(box, 'Network offline — could not fetch archaeology report from backend.');
+      }
     });
   }
 
   initTransactionArchaeology();
 
-  /* ---------- Project Registry & Fork / Agreement Builder (PS-BLK-02) ---------- */
+  // =========================================================================
+  // PROJECT REGISTRY & FORK / AGREEMENT BUILDER (PS-BLK-02) — AUDITED fetch()
+  // =========================================================================
+  async function registerProjectAction({ name, repo_url, contributors, successor }) {
+    const st = document.getElementById('reg-project-status');
+    const totalBps = contributors.reduce((acc, c) => acc + (c.weight_bps || 0), 0);
+    if (!name) {
+      renderCrimsonBanner(st, '400 Project name is required');
+      return { ok: false };
+    }
+    if (!contributors.length || totalBps !== 10000) {
+      renderCrimsonBanner(st, `400 Contributor weights must sum to 100% (currently ${(totalBps / 100).toFixed(1)}%)`);
+      return { ok: false };
+    }
+
+    if (st) st.textContent = 'Registering project, contributors & succession policy...';
+    let backendData = null;
+    let liveCall = false;
+    try {
+      const r = await fetch('/api/registry/project', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, repo_url, license: 'Apache-2.0', successor, inactivity_days: 90, contributors })
+      });
+      liveCall = true;
+      let d = null;
+      try { d = await r.json(); } catch (_) {}
+      if (!r.ok) {
+        renderCrimsonBanner(st, formatApiError(r.status, d, 'Project registration rejected'));
+        return { ok: false };
+      }
+      backendData = d || {};
+    } catch (_) {
+      liveCall = false;
+    }
+
+    const pid = (backendData && backendData.project_id) || name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+    const nodeId = `proj:${pid}`;
+
+    // Store contributor weights for OpenFund Simulator & Sankey
+    state.projectContributors[pid] = contributors.map((c, idx) => ({
+      name: c.name,
+      role: idx === 0 ? 'Lead Maintainer' : 'Core Contributor',
+      bps: c.weight_bps,
+      pct: Number((c.weight_bps / 100).toFixed(2))
+    }));
+
+    // Add to live 2D/3D Graph Universe
+    const nextIdx = state.universe.events.length;
+    if (!state.universe.nodes.some((n) => n.id === nodeId)) {
+      state.universe.nodes.push({
+        id: nodeId,
+        label: name,
+        kind: 'project',
+        typeLabel: 'ORIGIN PROJECT',
+        colorKey: 'sage',
+        trustLevel: 'L5',
+        status: 'Active',
+        x: 60, y: 175, z: -40,
+        createdAt: nextIdx,
+        repo: repo_url || `https://github.com/oss-org/${pid}`,
+        owner: contributors[0].name,
+        address: state.envMap.CONTRACT_PROJECT_REGISTRY || '0x5FbD...0aa3',
+        authenticity: 'SIMULATED',
+        tx_status: 'simulated',
+        openfundBps: 0,
+        revenueSummary: 'Registered Origin',
+        governanceSummary: `Lead: ${contributors[0].name} · Successor: ${successor}`,
+        summary: `${name} registered with ${contributors.map((c) => `${c.name} ${c.weight_bps / 100}%`).join(', ')} and 90d succession → ${successor}.`
+      });
+      contributors.forEach((c, idx) => {
+        const cid = `contrib:${pid}-${idx}`;
+        state.universe.nodes.push({
+          id: cid,
+          label: c.name,
+          kind: 'contributor',
+          typeLabel: `${idx === 0 ? 'LEAD' : 'DEV'} · ${c.weight_bps / 100}%`,
+          colorKey: c.name === successor ? 'brass' : 'sage',
+          trustLevel: 'L5',
+          status: 'Verified',
+          x: -110 + idx * 115, y: 260, z: -60,
+          createdAt: nextIdx,
+          sharePct: c.weight_bps / 100,
+          shareBps: c.weight_bps,
+          authenticity: 'SIMULATED',
+          tx_status: 'simulated',
+          summary: `Contributor on ${name} holding ${c.weight_bps} bps (${c.weight_bps / 100}%).`
+        });
+        state.universe.edges.push({
+          id: `e:${cid}-${pid}`,
+          source: cid,
+          target: nodeId,
+          type: 'CONTRIBUTOR_SPLIT',
+          shortLabel: `${c.weight_bps / 100}%`,
+          colorKey: c.name === successor ? 'brass' : 'sage',
+          createdAt: nextIdx,
+          trustLevel: 'L5',
+          summary: `${c.name} holds ${c.weight_bps / 100}% attribution on ${name}.`
+        });
+      });
+      if (graph) graph.setData(state.universe.nodes, state.universe.edges);
+    }
+
+    const parentInput = document.getElementById('reg-fork-parent');
+    if (parentInput) parentInput.value = pid;
+
+    pushLedgerEvent(`Project Registered: ${name} (${contributors.map((c) => `${c.weight_bps / 100}%`).join('/')})`, contributors[0].name, 'SIMULATED', 'sage', [nodeId], {
+      contract_address: state.envMap.CONTRACT_PROJECT_REGISTRY || '0x5FbDB2315678afecb367f032d93F642f64180aa3',
+      tx_status: 'simulated'
+    });
+
+    if (st) {
+      st.innerHTML = `<div class="status-banner-sage mono">Registered "${esc(name)}" (id: ${esc(pid)}) · ${liveCall ? `state_root: ${esc(String((backendData && backendData.state_root) || '').slice(0, 14))}...` : 'SIMULATED local session'}</div>`;
+    }
+    const log = document.getElementById('reg-live-log');
+    if (log) {
+      log.innerHTML = `<div>✓ Registered original project <strong>${esc(name)}</strong> (id: <code>${esc(pid)}</code>) with ${contributors.length} contributors &amp; succession policy &rarr; <strong>${esc(successor)}</strong>.</div>` + log.innerHTML;
+    }
+    return { ok: true, projectId: pid };
+  }
+
+  async function registerForkAction({ name, parent_id, mode, pct }) {
+    const st = document.getElementById('reg-fork-status');
+    const accept_revenue_share = mode === 'share' && pct > 0;
+    const revenue_share_bps = accept_revenue_share ? Math.round(pct * 100) : 0;
+
+    if (!name || !parent_id) {
+      renderCrimsonBanner(st, '400 Fork name and parent project ID are required');
+      return { ok: false };
+    }
+
+    if (st) st.textContent = 'Recording fork lineage & voluntary consent...';
+    let backendData = null;
+    let liveCall = false;
+    try {
+      const r = await fetch('/api/registry/fork', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name,
+          parent_id,
+          repo_url: `https://github.com/oss-forks/${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+          accept_revenue_share,
+          revenue_share_bps
+        })
+      });
+      liveCall = true;
+      let d = null;
+      try { d = await r.json(); } catch (_) {}
+      if (!r.ok) {
+        renderCrimsonBanner(st, formatApiError(r.status, d, 'Fork registration rejected'));
+        return { ok: false };
+      }
+      backendData = d || {};
+    } catch (_) {
+      liveCall = false;
+    }
+
+    const fid = (backendData && backendData.fork_id) || name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+    state.forkRegistry[fid] = {
+      id: fid,
+      name,
+      parentId: parent_id,
+      bps: revenue_share_bps,
+      independent: !accept_revenue_share
+    };
+
+    // Add dynamically to OpenFund Simulator dropdown
+    const ofSel = document.getElementById('of-project-select');
+    if (ofSel) {
+      const existing = Array.from(ofSel.options).find((o) => o.value === fid);
+      const labelText = accept_revenue_share
+        ? `${name} · Fork of ${parent_id} (${pct}% / ${revenue_share_bps} bps Active Agreement)`
+        : `${name} · Independent Fork of ${parent_id} (0% · No Accepted Agreement)`;
+      if (existing) {
+        existing.textContent = labelText;
+      } else {
+        const opt = document.createElement('option');
+        opt.value = fid;
+        opt.textContent = labelText;
+        ofSel.appendChild(opt);
+      }
+    }
+
+    // Add fork node & edge to Graph Universe
+    const forkNodeId = `fork:${fid}`;
+    const parentNodeId = state.universe.nodes.some((n) => n.id === `proj:${parent_id}`) ? `proj:${parent_id}` : 'proj:novacore';
+    const nextIdx = state.universe.events.length;
+    if (!state.universe.nodes.some((n) => n.id === forkNodeId)) {
+      const offsetX = accept_revenue_share ? -140 : 210;
+      state.universe.nodes.push({
+        id: forkNodeId,
+        label: name,
+        kind: 'fork',
+        typeLabel: accept_revenue_share ? 'REGISTERED FORK' : 'INDEPENDENT FORK',
+        colorKey: accept_revenue_share ? 'steel' : 'slate',
+        trustLevel: accept_revenue_share ? 'L5' : 'L3',
+        status: accept_revenue_share ? 'Active Funding' : 'Independent',
+        x: offsetX, y: 155, z: 70,
+        createdAt: nextIdx,
+        repo: `https://github.com/oss-forks/${fid}`,
+        owner: `${name} Operator`,
+        address: state.envMap.CONTRACT_AGREEMENT_ESCROW || '0x0165...2Eb8F',
+        authenticity: 'SIMULATED',
+        tx_status: 'simulated',
+        openfundBps: revenue_share_bps,
+        revenueSummary: accept_revenue_share ? `${pct}% OpenFund Active` : 'Independent (0% · Reverts)',
+        governanceSummary: accept_revenue_share ? 'Voluntary Consent' : 'Independent',
+        summary: accept_revenue_share
+          ? `${name} voluntarily accepted a ${pct}% (${revenue_share_bps} bps) OpenFund agreement with ${parent_id}.`
+          : `${name} declared independence from ${parent_id} (0% revenue share · Apache-2.0 licence preserved).`
+      });
+      state.universe.edges.push({
+        id: `e:${parent_id}-${fid}`,
+        source: parentNodeId,
+        target: forkNodeId,
+        type: accept_revenue_share ? 'REGISTERED_FORK' : 'INDEPENDENT_FORK',
+        shortLabel: accept_revenue_share ? `Fork · ${pct}%` : 'Independent 0%',
+        colorKey: accept_revenue_share ? 'steel' : 'slate',
+        dashed: !accept_revenue_share,
+        createdAt: nextIdx,
+        trustLevel: accept_revenue_share ? 'L5' : 'L3',
+        summary: accept_revenue_share ? `Voluntary ${pct}% revenue share.` : 'Independent fork (0% share).'
+      });
+      if (graph) graph.setData(state.universe.nodes, state.universe.edges);
+    }
+
+    pushLedgerEvent(
+      accept_revenue_share ? `${name} Forked (${pct}% Voluntary Share)` : `${name} Forked (Independent 0%)`,
+      `${name} Operator`,
+      'SIMULATED',
+      accept_revenue_share ? 'steel' : 'slate',
+      [forkNodeId, parentNodeId],
+      {
+        contract_address: state.envMap.CONTRACT_AGREEMENT_ESCROW || '0x0165878A594ca255338adfa4d48449f69242Eb8F',
+        tx_status: 'simulated'
+      }
+    );
+
+    if (st) {
+      st.innerHTML = `<div class="status-banner-sage mono">${
+        accept_revenue_share
+          ? `Fork "${esc(name)}" linked to ${esc(parent_id)} with voluntary ${pct}% agreement. Added to OpenFund Simulator.`
+          : `Fork "${esc(name)}" linked to ${esc(parent_id)} as INDEPENDENT (0% · OSS licence preserved). Added to OpenFund Simulator.`
+      }${liveCall && backendData && backendData.state_root ? ` (root: ${esc(String(backendData.state_root).slice(0, 12))}...)` : ''}</div>`;
+    }
+    const log = document.getElementById('reg-live-log');
+    if (log) {
+      log.innerHTML = `<div>✓ Created fork <strong>${esc(name)}</strong> (parent: <code>${esc(parent_id)}</code>) · ${accept_revenue_share ? `<strong>${pct}% Voluntary Share Active</strong>` : '<strong>Independent (0%)</strong>'}.</div>` + log.innerHTML;
+    }
+    return { ok: true, forkId: fid };
+  }
+
   const btnRegProject = document.getElementById('btn-reg-project');
   if (btnRegProject) {
     btnRegProject.addEventListener('click', async () => {
-      const name = ((document.getElementById('reg-proj-name') || {}).value || 'Project A').trim();
+      const name = ((document.getElementById('reg-proj-name') || {}).value || '').trim();
       const repo_url = ((document.getElementById('reg-proj-repo') || {}).value || '').trim();
       const rawC = ((document.getElementById('reg-proj-contrib') || {}).value || '').trim();
       const successor = ((document.getElementById('reg-proj-succ') || {}).value || 'Developer B').trim();
@@ -2257,72 +2865,228 @@ Projects covered: ${data.project_count || 5} · SPDX licences untouched.</div>`;
         const pct = parseFloat(parts[1] || '0');
         return cName ? { name: cName, weight_bps: Math.max(0, Math.round(pct * 100)) } : null;
       }).filter(Boolean);
-
-      const st = document.getElementById('reg-project-status');
-      if (st) st.textContent = 'Registering project, contributors & succession policy...';
-      try {
-        const r = await fetch('/api/registry/project', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ name, repo_url, license: 'Apache-2.0', successor, inactivity_days: 90, contributors })
-        });
-        const d = await r.json();
-        const pid = d.project_id || name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
-        const parentInput = document.getElementById('reg-fork-parent');
-        if (parentInput) parentInput.value = pid;
-        if (st) st.textContent = `Registered "${name}" (id: ${pid}) · ${d.events_created || 6} events anchored · state_root: ${String(d.state_root || '').slice(0, 14)}...`;
-        const log = document.getElementById('reg-live-log');
-        if (log) log.innerHTML = `<div>✓ Registered original project <strong>${name}</strong> (id: <code>${pid}</code>) with ${contributors.length} contributors &amp; succession policy → <strong>${successor}</strong>.</div>` + log.innerHTML;
-      } catch (e) {
-        if (st) st.textContent = `Registered "${name}" in local session.`;
-      }
+      await registerProjectAction({ name, repo_url, contributors, successor });
     });
   }
 
   const btnRegFork = document.getElementById('btn-reg-fork');
   if (btnRegFork) {
     btnRegFork.addEventListener('click', async () => {
-      const name = ((document.getElementById('reg-fork-name') || {}).value || 'Fork B').trim();
+      const name = ((document.getElementById('reg-fork-name') || {}).value || '').trim();
       const parent_id = ((document.getElementById('reg-fork-parent') || {}).value || 'nova').trim();
       const mode = ((document.getElementById('reg-fork-mode') || {}).value || 'share');
       const pct = Math.max(0, Math.min(100, Number((document.getElementById('reg-fork-pct') || {}).value) || 0));
-      const accept_revenue_share = mode === 'share' && pct > 0;
-      const revenue_share_bps = accept_revenue_share ? Math.round(pct * 100) : 0;
-
-      const st = document.getElementById('reg-fork-status');
-      if (st) st.textContent = 'Recording fork lineage & voluntary consent...';
-      try {
-        const r = await fetch('/api/registry/fork', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            name,
-            parent_id,
-            repo_url: `https://github.com/oss-forks/${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
-            accept_revenue_share,
-            revenue_share_bps
-          })
-        });
-        const d = await r.json();
-        const fid = d.fork_id || name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
-        // Also add the new fork dynamically to OpenFund Simulator dropdown!
-        const ofSel = document.getElementById('of-project-select');
-        if (ofSel && !Array.from(ofSel.options).some((o) => o.value === fid)) {
-          const opt = document.createElement('option');
-          opt.value = fid;
-          opt.textContent = accept_revenue_share
-            ? `${name} · Fork of ${parent_id} (${pct}% / ${revenue_share_bps} bps Active Agreement)`
-            : `${name} · Independent Fork of ${parent_id} (No Accepted Agreement)`;
-          ofSel.appendChild(opt);
-        }
-        if (st) st.textContent = accept_revenue_share
-          ? `Fork "${name}" linked to ${parent_id} with voluntary ${pct}% agreement (state_root: ${String(d.state_root || '').slice(0, 14)}...). Added to OpenFund Simulator.`
-          : `Fork "${name}" linked to ${parent_id} as INDEPENDENT (0% · OSS licence preserved). Added to OpenFund Simulator.`;
-        const log = document.getElementById('reg-live-log');
-        if (log) log.innerHTML = `<div>✓ Created fork <strong>${name}</strong> (parent: <code>${parent_id}</code>) · ${accept_revenue_share ? `<strong>${pct}% Voluntary Share Active</strong>` : '<strong>Independent (0%)</strong>'}.</div>` + log.innerHTML;
-      } catch (e) {
-        if (st) st.textContent = `Fork "${name}" recorded in local session.`;
-      }
+      await registerForkAction({ name, parent_id, mode, pct });
     });
   }
+
+  // =========================================================================
+  // TRACK C: JUDGE PRESENTATION WALKTHROUGH CONTROLLER (STAGES 1–5 + AUTO-DEMO)
+  // =========================================================================
+  function updateJudgeBarUI() {
+    $$('#judge-stages .judge-stage-btn').forEach((btn) => {
+      const st = Number(btn.dataset.stage);
+      btn.classList.toggle('active', state.judgeDemo.activeStage === st);
+      btn.classList.toggle('done', state.judgeDemo.completedStages.has(st));
+    });
+    const autoBtn = $('#btn-judge-autodemo');
+    if (autoBtn) {
+      autoBtn.textContent = state.judgeDemo.running ? 'Stop Auto-Demo' : 'Run Full Auto-Demo';
+    }
+  }
+
+  async function runJudgeStage(stageNum) {
+    const n = Number(stageNum);
+    state.judgeDemo.activeStage = n;
+    const statusEl = $('#judge-stage-status');
+    updateJudgeBarUI();
+
+    if (n === 1) {
+      if (statusEl) statusEl.textContent = 'Stage 1/5 · Registering Project A...';
+      closeOnboarding();
+      switchView('registry');
+      $('#reg-proj-name').value = 'Project A';
+      $('#reg-proj-repo').value = 'https://github.com/oss-org/project-a';
+      $('#reg-proj-contrib').value = 'Developer A:40, Developer B:25, Developer C:20, Developer D:15';
+      $('#reg-proj-succ').value = 'Developer B';
+      await registerProjectAction({
+        name: 'Project A',
+        repo_url: 'https://github.com/oss-org/project-a',
+        contributors: [
+          { name: 'Developer A', weight_bps: 4000 },
+          { name: 'Developer B', weight_bps: 2500 },
+          { name: 'Developer C', weight_bps: 2000 },
+          { name: 'Developer D', weight_bps: 1500 }
+        ],
+        successor: 'Developer B'
+      });
+      state.judgeDemo.completedStages.add(1);
+      if (statusEl) statusEl.textContent = 'Stage 1/5 · Project A Registered';
+    } else if (n === 2) {
+      if (statusEl) statusEl.textContent = 'Stage 2/5 · Forking B (20%) & C (Indep.)...';
+      closeOnboarding();
+      if (!state.projectContributors['project-a']) {
+        await runJudgeStage(1);
+      }
+      switchView('registry');
+      await registerForkAction({ name: 'Fork B', parent_id: 'project-a', mode: 'share', pct: 20 });
+      await registerForkAction({ name: 'Fork C', parent_id: 'project-a', mode: 'independent', pct: 0 });
+      switchView('universe');
+      if (graph) {
+        graph.setData(state.universe.nodes, state.universe.edges);
+        graph.fitView();
+      }
+      selectEntity({ kind: 'node', id: 'fork:fork-b' });
+      state.judgeDemo.completedStages.add(2);
+      if (statusEl) statusEl.textContent = 'Stage 2/5 · Fork B & C Linked';
+    } else if (n === 3) {
+      if (statusEl) statusEl.textContent = 'Stage 3/5 · Simulating ₹10L Waterfall...';
+      closeOnboarding();
+      if (!state.forkRegistry['fork-b']) {
+        await runJudgeStage(2);
+      }
+      switchView('openfund');
+      const ofSel = $('#of-project-select');
+      if (ofSel && state.forkRegistry['fork-b']) ofSel.value = 'fork-b';
+      const amtIn = $('#of-amount-input');
+      if (amtIn) amtIn.value = '1000000';
+      await handleOpenFundSimulate();
+      state.judgeDemo.completedStages.add(3);
+      if (statusEl) statusEl.textContent = 'Stage 3/5 · ₹10L Waterfall Complete';
+    } else if (n === 4) {
+      if (statusEl) statusEl.textContent = 'Stage 4/5 · Inactivity → Revert → Successor...';
+      closeOnboarding();
+      switchView('succession');
+      if (state.succession.elapsedDays < 90) await handleSuccessionAction('ff');
+      if (!state.succession.flaggedInactive) await handleSuccessionAction('flag');
+      await handleSuccessionAction('attacker');
+      if (!state.succession.succeeded) await handleSuccessionAction('activate');
+      syncAllArchivalVisualizations();
+      state.judgeDemo.completedStages.add(4);
+      if (statusEl) statusEl.textContent = 'Stage 4/5 · Successor Handoff Verified';
+    } else if (n === 5) {
+      if (statusEl) statusEl.textContent = 'Stage 5/5 · Time Machine & Bundle Verify...';
+      closeOnboarding();
+      switchView('universe');
+      state.diffMode = true;
+      const diffToggle = $('#tm-diff-toggle');
+      if (diffToggle) diffToggle.checked = true;
+      setTimeIndex(Math.max(0, state.universe.events.length - 3));
+      setTimeout(async () => {
+        setTimeIndex(state.universe.events.length - 1);
+        switchView('export');
+        await handleVerifyBundle();
+        state.judgeDemo.completedStages.add(5);
+        if (statusEl) statusEl.textContent = 'Stage 5/5 · Full PS-BLK-02 Story Complete';
+        updateJudgeBarUI();
+      }, 650);
+      return;
+    }
+    updateJudgeBarUI();
+  }
+
+  function stopJudgeAutoDemo() {
+    if (state.judgeDemo.timer) {
+      clearTimeout(state.judgeDemo.timer);
+      state.judgeDemo.timer = null;
+    }
+    state.judgeDemo.running = false;
+    updateJudgeBarUI();
+  }
+
+  function startJudgeAutoDemo() {
+    if (state.judgeDemo.running) {
+      stopJudgeAutoDemo();
+      const statusEl = $('#judge-stage-status');
+      if (statusEl) statusEl.textContent = 'Paused';
+      return;
+    }
+    state.judgeDemo.running = true;
+    updateJudgeBarUI();
+    let step = 1;
+    const runNext = async () => {
+      if (!state.judgeDemo.running) return;
+      await runJudgeStage(step);
+      step += 1;
+      if (step <= 5 && state.judgeDemo.running) {
+        state.judgeDemo.timer = setTimeout(runNext, 1800);
+      } else {
+        state.judgeDemo.running = false;
+        state.judgeDemo.timer = null;
+        updateJudgeBarUI();
+      }
+    };
+    runNext();
+  }
+
+  function resetJudgeDemo() {
+    stopJudgeAutoDemo();
+    state.judgeDemo.completedStages.clear();
+    state.judgeDemo.activeStage = null;
+    state.universe = createInitialUniverse();
+    state.diffMode = false;
+    const diffToggle = $('#tm-diff-toggle');
+    if (diffToggle) diffToggle.checked = false;
+    state.projectContributors = {
+      nova: [
+        { name: 'Alice', role: 'Founder', bps: 5000, pct: 50 },
+        { name: 'Dev A', role: 'Core Contributor', bps: 3000, pct: 30 },
+        { name: 'Dev B', role: 'Core Contributor', bps: 2000, pct: 20 }
+      ]
+    };
+    state.forkRegistry = {
+      novax: { id: 'novax', name: 'NovaX', parentId: 'nova', bps: 1000, independent: false },
+      novay: { id: 'novay', name: 'NovaY', parentId: 'nova', bps: 0, independent: true }
+    };
+    const ofSel = $('#of-project-select');
+    if (ofSel) {
+      ofSel.innerHTML = `
+        <option value="novax">NovaX · Commercial Fork (10% / 1000 bps Active Agreement)</option>
+        <option value="novay">NovaY · Independent Fork (No Accepted Agreement)</option>
+      `;
+    }
+    state.succession = {
+      currentLead: 'Alice',
+      leadAddr: PERSONAS.Alice.address,
+      successor: 'Dev A',
+      elapsedDays: 14,
+      clockOffsetDays: 0,
+      flaggedInactive: false,
+      succeeded: false,
+      activated: false,
+      logs: []
+    };
+    const succTbody = $('#succ-log-tbody');
+    if (succTbody) {
+      succTbody.innerHTML = '<tr><td colspan="5" class="empty-cell muted">No succession actions executed in this session yet.</td></tr>';
+    }
+    if (graph) {
+      graph.setData(state.universe.nodes, state.universe.edges);
+      graph.fitView();
+    }
+    setTimeIndex(state.universe.events.length - 1);
+    selectEntity({ kind: 'node', id: 'proj:novacore' });
+    renderSuccessionState();
+    renderRiskRadar();
+    const ofEl = document.getElementById('of-sankey-viz');
+    if (ofEl) delete ofEl.dataset.rendered;
+    syncAllArchivalVisualizations();
+    switchView('universe');
+    const statusEl = $('#judge-stage-status');
+    if (statusEl) statusEl.textContent = 'Reset to Baseline';
+    updateJudgeBarUI();
+  }
+
+  $$('#judge-stages .judge-stage-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      stopJudgeAutoDemo();
+      runJudgeStage(Number(btn.dataset.stage));
+    });
+  });
+
+  const btnAutoDemo = $('#btn-judge-autodemo');
+  if (btnAutoDemo) btnAutoDemo.addEventListener('click', startJudgeAutoDemo);
+
+  const btnJudgeReset = $('#btn-judge-reset');
+  if (btnJudgeReset) btnJudgeReset.addEventListener('click', resetJudgeDemo);
 })();

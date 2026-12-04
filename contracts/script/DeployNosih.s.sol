@@ -18,7 +18,8 @@ interface Vm {
 
 /// @title DeployNosih
 /// @notice Zero-dependency Foundry deployment script for all 9 Nosih contracts.
-///         Wires ProjectRegistry.setSuccessionManager and prints a ready-to-paste .env block.
+///         Wires ProjectRegistry.setSuccessionManager, RevenueVault.setPayoutDistributor,
+///         and PayoutDistributor.setAuthorizedVault, then prints a ready-to-paste .env block.
 contract DeployNosih {
     bool public constant IS_SCRIPT = true;
 
@@ -55,6 +56,8 @@ contract DeployNosih {
         ExportAnchor exportAnchor = new ExportAnchor(address(projectRegistry));
 
         projectRegistry.setSuccessionManager(address(successionManager));
+        revenueVault.setPayoutDistributor(address(payoutDistributor));
+        payoutDistributor.setAuthorizedVault(address(revenueVault));
 
         vm.stopBroadcast();
 

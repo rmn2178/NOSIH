@@ -3,6 +3,7 @@
 mod assets;
 mod routes;
 mod state;
+mod sync;
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
@@ -215,7 +216,6 @@ fn open_default_browser(url: &str) {
         let _ = Command::new("cmd").args(["/C", "start", "", url]).spawn();
     }
 }
-
 
 async fn run_dev(bind_arg: Option<String>, no_open: bool) -> Result<()> {
     println!("NOSIH Dev Mode — checking local toolchain...");

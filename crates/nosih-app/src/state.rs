@@ -6,6 +6,7 @@ use nosih_core::types::EventEnvelope;
 use nosih_env::checker::SystemCheckReport;
 use nosih_env::config::NosihConfig;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::sync::RwLock;
 
@@ -115,6 +116,8 @@ pub struct AppState {
     pub env_configured: RwLock<bool>,
     pub checks_passed: RwLock<bool>,
     pub signed_in: RwLock<bool>,
+    pub idempotency_cache: RwLock<HashMap<String, serde_json::Value>>,
+    pub last_synced_block: RwLock<u64>,
 }
 
 impl AppState {
@@ -128,6 +131,8 @@ impl AppState {
             env_configured: RwLock::new(preconfigured),
             checks_passed: RwLock::new(false),
             signed_in: RwLock::new(false),
+            idempotency_cache: RwLock::new(HashMap::new()),
+            last_synced_block: RwLock::new(0),
         })
     }
 

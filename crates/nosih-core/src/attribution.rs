@@ -1,6 +1,7 @@
 use crate::graph::GraphState;
 use crate::types::EdgeType;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 /// Aggregated direct and inherited attribution credit for a single contributor.
@@ -44,6 +45,24 @@ pub struct SplitResult {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub remainder_recipient: Option<String>,
     pub allocations: Vec<SplitAllocation>,
+}
+
+/// Single recipient leaf and sibling inclusion proof in a Merkle payout distribution.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MerkleLeafProof {
+    pub index: usize,
+    pub recipient_id: String,
+    pub amount: u64,
+    pub leaf_hash: String,
+    pub proof: Vec<String>,
+}
+
+/// Deterministic sorted-pair SHA-256 Merkle tree for verifiable OpenFund payouts.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MerkleDistribution {
+    pub root: String,
+    pub total_amount: u64,
+    pub leaves: Vec<MerkleLeafProof>,
 }
 
 /// Walks the lineage DAG upward from `project_id` with a cycle guard, multiplying
@@ -283,5 +302,211 @@ pub fn split_revenue_bps(amount: u64, bps: u16, weights: &[(String, u16)]) -> Sp
         remainder_amount,
         remainder_recipient,
         allocations,
+    }
+}
+
+fn sha256_bytes(input: &[u8]) -> [u8; 32] {
+    let mut hasher = Sha256::new();
+    hasher.update(input);
+    let digest = hasher.finalize();
+    let mut out = [0u8; 32];
+    out.copy_from_slice(&digest);
+    out
+}
+
+fn hash_sorted_pair(a: &[u8; 32], b: &[u8; 32]) -> [u8; 32] {
+    let mut hasher = Sha256::new();
+    if a <= b {
+        hasher.update(a);
+        hasher.update(b);
+    } else {
+        hasher.update(b);
+        hasher.update(a);
+    }
+    let digest = hasher.finalize();
+    let mut out = [0u8; 32];
+    out.copy_from_slice(&digest);
+    out
+}
+
+fn format_hex32(bytes: &[u8; 32]) -> String {
+    format!("0x{}", hex::encode(bytes))
+}
+
+fn parse_hex32(hex_str: &str) -> Option<[u8; 32]> {
+    let stripped = hex_str.trim().strip_prefix("0x").unwrap_or(hex_str.trim());
+    let decoded = hex::decode(stripped).ok()?;
+    if decoded.len() != 32 {
+        return None;
+    }
+    let mut out = [0u8; 32];
+    out.copy_from_slice(&decoded);
+    Some(out)
+}
+
+/// Builds a deterministic sorted-pair SHA-256 Merkle tree and per-recipient inclusion proofs
+/// over revenue split allocations.
+pub fn build_merkle_distribution(allocations: &[SplitAllocation]) -> MerkleDistribution {
+    if allocations.is_empty() {
+        return MerkleDistribution {
+            root: format!("0x{}", "0".repeat(64)),
+            total_amount: 0,
+            leaves: Vec::new(),
+        };
+    }
+
+    let total_amount: u64 = allocations
+        .iter()
+        .fold(0u64, |acc, a| acc.saturating_add(a.amount));
+
+    let leaf_hashes: Vec<[u8; 32]> = allocations
+        .iter()
+        .enumerate()
+        .map(|(idx, alloc)| {
+            let preimage = format!("nosih:payout:{}:{}:{}", idx, alloc.recipient_id, alloc.amount);
+            sha256_bytes(preimage.as_bytes())
+        })
+        .collect();
+
+    let mut layers: Vec<Vec<[u8; 32]>> = Vec::new();
+    layers.push(leaf_hashes);
+
+    while let Some(current) = layers.last() {
+        if current.len() <= 1 {
+            break;
+        }
+        let mut next_layer = Vec::with_capacity((current.len() + 1) / 2);
+        let mut i = 0;
+        while i < current.len() {
+            let left = &current[i];
+            let right = if i + 1 < current.len() {
+                &current[i + 1]
+            } else {
+                &current[i]
+            };
+            next_layer.push(hash_sorted_pair(left, right));
+            i += 2;
+        }
+        layers.push(next_layer);
+    }
+
+    let root_bytes = layers
+        .last()
+        .and_then(|top| top.first())
+        .copied()
+        .unwrap_or([0u8; 32]);
+
+    let leaves: Vec<MerkleLeafProof> = allocations
+        .iter()
+        .enumerate()
+        .map(|(index, alloc)| {
+            let mut proof = Vec::new();
+            let mut idx = index;
+            for layer in layers.iter().take(layers.len().saturating_sub(1)) {
+                let sibling_idx = if idx % 2 == 0 {
+                    (idx + 1).min(layer.len().saturating_sub(1))
+                } else {
+                    idx - 1
+                };
+                proof.push(format_hex32(&layer[sibling_idx]));
+                idx /= 2;
+            }
+            MerkleLeafProof {
+                index,
+                recipient_id: alloc.recipient_id.clone(),
+                amount: alloc.amount,
+                leaf_hash: format_hex32(&layers[0][index]),
+                proof,
+            }
+        })
+        .collect();
+
+    MerkleDistribution {
+        root: format_hex32(&root_bytes),
+        total_amount,
+        leaves,
+    }
+}
+
+/// Verifies a sorted-pair SHA-256 Merkle inclusion proof against `expected_root`.
+pub fn verify_merkle_proof(leaf_hash: &str, proof: &[String], expected_root: &str) -> bool {
+    let Some(mut computed) = parse_hex32(leaf_hash) else {
+        return false;
+    };
+    let Some(target_root) = parse_hex32(expected_root) else {
+        return false;
+    };
+    for sibling_hex in proof {
+        let Some(sibling) = parse_hex32(sibling_hex) else {
+            return false;
+        };
+        computed = hash_sorted_pair(&computed, &sibling);
+    }
+    computed == target_root
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_merkle_distribution_root_and_proofs() {
+        let weights = vec![
+            ("alice".to_string(), 5000),
+            ("dev-a".to_string(), 3000),
+            ("dev-b".to_string(), 2000),
+        ];
+        let split = split_revenue_bps(1_000_000, 1000, &weights);
+        let dist = build_merkle_distribution(&split.allocations);
+
+        assert_eq!(dist.total_amount, 100_000);
+        assert_eq!(dist.leaves.len(), 3);
+        assert!(dist.root.starts_with("0x"));
+        assert_eq!(dist.root.len(), 66);
+
+        // Determinism check
+        let dist2 = build_merkle_distribution(&split.allocations);
+        assert_eq!(dist, dist2);
+
+        // Every leaf proof must verify against the root
+        for leaf in &dist.leaves {
+            assert!(
+                verify_merkle_proof(&leaf.leaf_hash, &leaf.proof, &dist.root),
+                "Proof failed for recipient {}",
+                leaf.recipient_id
+            );
+        }
+
+        // Tampered root must fail verification
+        let bad_root = format!("0x{}", "f".repeat(64));
+        assert!(!verify_merkle_proof(
+            &dist.leaves[0].leaf_hash,
+            &dist.leaves[0].proof,
+            &bad_root
+        ));
+    }
+
+    #[test]
+    fn test_merkle_distribution_empty_and_single() {
+        let empty = build_merkle_distribution(&[]);
+        assert_eq!(empty.total_amount, 0);
+        assert!(empty.leaves.is_empty());
+        assert_eq!(empty.root, format!("0x{}", "0".repeat(64)));
+
+        let single = build_merkle_distribution(&[SplitAllocation {
+            recipient_id: "alice".to_string(),
+            weight_bps: 10_000,
+            amount: 50_000,
+            includes_remainder: false,
+        }]);
+        assert_eq!(single.total_amount, 50_000);
+        assert_eq!(single.leaves.len(), 1);
+        assert!(single.leaves[0].proof.is_empty());
+        assert_eq!(single.leaves[0].leaf_hash, single.root);
+        assert!(verify_merkle_proof(
+            &single.leaves[0].leaf_hash,
+            &single.leaves[0].proof,
+            &single.root
+        ));
     }
 }
