@@ -4,16 +4,37 @@
 
 [Documentation Index](docs/INDEX.md) · [Architecture](docs/architecture/ARCHITECTURE.md) · [Smart Contracts](docs/04_NOSIH_SMART_CONTRACTS_CODETRACE_AND_DATA_LOGIC.md) · [Threat Model](docs/security/THREAT_MODEL.md) · [Testing Guide](docs/testing/TESTING.md) · [PS Alignment Matrix](docs/evaluation/PS_ALIGNMENT_MATRIX.md) · [Implementation Status](docs/evaluation/IMPLEMENTATION_STATUS.md) · [Demo Script](docs/demo/DEMO_SCRIPT.md) · [Security Policy](SECURITY.md) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md)
 
+## Problem Statement Alignment & Verification Matrix
+
+NOSIH directly solves both **PS-BLK-02 (The Unfinished Internet)** and **PS-BLK-03 (Transaction Archaeology)** with verifiable on-chain contracts, pure-Rust analysis engines, and automated multi-layer test suites:
+
+| Problem Statement Objective | Concrete Implementation | Automated Verification |
+|---|---|---|
+| **PS-BLK-02: Permanent Project Identity & Fork Lineage** | `contracts/src/ProjectRegistry.sol`, `crates/nosih-core/src/graph.rs`, `ui/graph.js` | `crates/nosih-core/tests/integration_lineage_archaeology.rs`, `contracts/test/NosihInvariants.t.sol` |
+| **PS-BLK-02: Detached Fork & Vendored Copy Detection** | `crates/nosih-codetrace/src/{normalizer,winnow,scanner}.rs`, `contracts/src/ReuseClaims.sol` | `crates/nosih-codetrace/tests/integration_codetrace.rs` |
+| **PS-BLK-02: Voluntary Revenue Sharing & Licence Boundary** | `contracts/src/{AgreementManager,RevenueVault,PayoutDistributor}.sol`, `crates/nosih-core/src/attribution.rs` | `contracts/test/NosihFuzzAndUnit.t.sol`, `contracts/test/NosihInvariants.t.sol` |
+| **PS-BLK-02: Challenge-Windowed Maintainer Succession** | `contracts/src/SuccessionManager.sol`, `crates/nosih-core/src/risk.rs` | `contracts/test/NosihInvariants.t.sol`, `crates/nosih-core/tests/integration_lineage_archaeology.rs` |
+| **PS-BLK-03: Grant-to-Code Transaction Archaeology & Counterfactuals** | `crates/nosih-core/src/archaeology.rs`, `crates/nosih-export/src/{bundler,verifier}.rs`, `contracts/src/ExportAnchor.sol` | `crates/nosih-export/tests/integration_bundle_roundtrip.rs`, `contracts/test/NosihFuzzAndUnit.t.sol` |
+| **Zero-Dependency Cryptography, Vault Security & WCAG 2.1 AA UI** | `crates/nosih-env/src/vault.rs`, `ui/web3.js`, `ui/a11y.js`, `crates/nosih-app/src/routes.rs` | `crates/nosih-env/tests/integration_env_vault.rs`, `tests/ui_web3_a11y.test.mjs` |
+
+### Quick Multi-Layer Verification Commands
+
+```bash
+cargo test --workspace                 # Rust unit + 4 crate integration test suites
+cd contracts && forge test -vv         # Solidity 11 invariants + 6 fuzz & unit tests
+node --test tests/ui_web3_a11y.test.mjs # Pure-JS Keccak-256/ABI + WCAG 2.1 AA tests
+```
+
 ## 1. Overview & Tagline
 
 **NOSIH** (`Detect Lineage -> Attribute Credit -> Fund by Consent -> Continue Authority`) is an open-source governance and provenance runtime packaged as a single compiled Rust executable (`nosih`) with an embedded, zero-dependency web UI and 9 Foundry Solidity contracts.
 
-## 2. Problem Statement (`PS-BLK-02` )
+## 2. Problem Statement (`PS-BLK-02` & `PS-BLK-03`)
 
 Modern Git hosting preserves point-in-time snapshots of source code, but breaks down across two systemic open-source failures:
 
 - **PS-BLK-02 — The Unfinished Internet (Open-Source Continuity):** When repositories are forked, copied with stripped Git history, vendored into commercial products, or abandoned by an unreachable maintainer, ecosystems lose four essentials: **cross-fork lineage**, **portable contributor attribution**, **voluntary upstream funding**, and **verifiable maintainer succession**.
-
+- **PS-BLK-03 — Software & Transaction Archaeology:** Open-source grant disbursements, treasury transfers, and downstream funding trails are frequently fragmented across wallets, repositories, and off-chain announcements. Without explicit provenance labeling, inferred links are easily conflated with on-chain verified facts, obscuring discrepancies between promised and executed grants.
 
 > See the full judge-ready requirement-to-code traceability table in **[docs/evaluation/PS_ALIGNMENT_MATRIX.md](docs/evaluation/PS_ALIGNMENT_MATRIX.md)**.
 
