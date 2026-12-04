@@ -22,7 +22,7 @@ env:
 jobs:
   build-macos:
     name: Build (macos-universal)
-    runs-on: macos-latest
+    runs-on: macos-15
     timeout-minutes: 25
 
     steps:
@@ -37,7 +37,7 @@ jobs:
       - name: Cache Cargo dependencies
         uses: Swatinem/rust-cache@v2
         with:
-          key: macos-arm64-x64
+          shared-key: macos-arm64-x64
 
       - name: Build nosih release binaries (arm64 & x64)
         run: |
@@ -103,9 +103,9 @@ jobs:
           package_arch \
             "macos-x64" \
             "x86_64-apple-darwin" \
-            "nosih-macos-x64" \
-            "Nosih-macos-x64.app.zip" \
-            "Nosih-macos-x64.dmg" \
+            "nosih-macos-x86_64" \
+            "Nosih-macos-x86_64.app.zip" \
+            "Nosih-macos-x86_64.dmg" \
             "Nosih (Intel)"
 
           ls -lh dist/
@@ -134,7 +134,7 @@ jobs:
       - name: Cache Cargo dependencies
         uses: Swatinem/rust-cache@v2
         with:
-          key: linux-x64-x86_64-unknown-linux-gnu
+          shared-key: linux-x64
 
       - name: Build nosih release binary
         run: cargo build --release --bin nosih --target x86_64-unknown-linux-gnu
@@ -175,6 +175,7 @@ jobs:
           Terminal=false
           Categories=Development;Utility;
           DESKTOP
+
           sed -i 's/^[[:space:]]*//' "${DEB_ROOT}/usr/share/applications/nosih.desktop"
 
           cat > "${DEB_ROOT}/DEBIAN/control" << CTRL
@@ -186,6 +187,7 @@ jobs:
           Maintainer: Nosih Maintainers <maintainers@nosih.dev>
           Description: Nosih - The Continuity Layer for Open-Source Software
           CTRL
+
           sed -i 's/^[[:space:]]*//' "${DEB_ROOT}/DEBIAN/control"
 
           dpkg-deb --build "${DEB_ROOT}" "dist/${ASSET_NAME}.deb"
@@ -217,7 +219,7 @@ jobs:
       - name: Cache Cargo dependencies
         uses: Swatinem/rust-cache@v2
         with:
-          key: windows-x64-x86_64-pc-windows-msvc
+          shared-key: windows-x64
 
       - name: Build nosih release binary
         run: cargo build --release --bin nosih --target x86_64-pc-windows-msvc
@@ -252,6 +254,8 @@ jobs:
     name: Publish GitHub Release (Latest)
     needs: [build-macos, build-linux, build-windows]
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+
     permissions:
       contents: write
 
@@ -276,6 +280,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+
           if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
             echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
             echo "name=Nosih ${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
@@ -296,8 +301,8 @@ jobs:
             | Platform | Downloads |
             | --- | --- |
             | **Windows (x64)** | `nosih-windows-x86_64.exe`, `nosih-windows-x86_64.zip` |
-            | **macOS (Apple Silicon)** | `Nosih-macos-arm64.dmg`, `Nosih-macos-arm64.app.zip`, `nosih-macos-arm64.tar.gz` |
-            | **macOS (Intel)** | `Nosih-macos-x64.dmg`, `Nosih-macos-x64.app.zip`, `nosih-macos-x64.tar.gz` |
+            | **macOS (Apple Silicon)** | `Nosih-macos-arm64.dmg`, `Nosih-macos-arm64.app.zip`, `Nosih-macos-arm64.tar.gz` |
+            | **macOS (Intel)** | `Nosih-macos-x64.dmg`, `Nosih-macos-x64.app.zip`, `Nosih-macos-x64.tar.gz` |
             | **Linux (x64)** | `nosih-linux-x86_64.deb`, `nosih-linux-x86_64.tar.gz`, `nosih-linux-x86_64` |
             | **Verification** | `SHA256SUMS.txt` |
           draft: false
