@@ -2243,3 +2243,86 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod http_route_tests {
+    use super::*;
+
+    async fn spawn_test_server() -> String {
+        let state = AppState::new(NosihConfig::default(), false);
+        let router = build_router(state);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind ephemeral test port");
+        let addr = listener.local_addr().expect("local addr");
+        tokio::spawn(async move {
+            let _ = axum::serve(listener, router).await;
+        });
+        format!("http://{}", addr)
+    }
+
+    #[tokio::test]
+    async fn root_and_status_emit_hardened_security_headers() {
+        let base = spawn_test_server().await;
+        let client = reqwest::Client::new();
+
+        let root_res = client.get(format!("{base}/")).send().await.expect("GET /");
+        assert_eq!(root_res.status(), reqwest::StatusCode::OK);
+        let hdrs = root_res.headers();
+        assert_eq!(hdrs.get("x-content-type-options").and_then(|v| v.to_str().ok()), Some("nosniff"));
+        assert_eq!(hdrs.get("x-frame-options").and_then(|v| v.to_str().ok()), Some("DENY"));
+        assert_eq!(hdrs.get("referrer-policy").and_then(|v| v.to_str().ok()), Some("no-referrer"));
+        assert!(hdrs.contains_key("content-security-policy"));
+        assert!(hdrs.contains_key("permissions-policy"));
+        assert_eq!(hdrs.get("cross-origin-opener-policy").and_then(|v| v.to_str().ok()), Some("same-origin"));
+
+        let status_res = client.get(format!("{base}/api/status")).send().await.expect("GET /api/status");
+        assert_eq!(status_res.status(), reqwest::StatusCode::OK);
+        let body: Value = status_res.json().await.expect("status json");
+        assert!(body.get("event_count").is_some());
+    }
+
+    #[tokio::test]
+    async fn graph_nodes_codetrace_archaeology_and_export_roundtrip() {
+        let base = spawn_test_server().await;
+        let client = reqwest::Client::new();
+
+        // Graph & 404 node check
+        let g = client.get(format!("{base}/api/graph")).send().await.expect("GET /api/graph");
+        assert_eq!(g.status(), reqwest::StatusCode::OK);
+        let g_json: Value = g.json().await.expect("graph json");
+        assert!(g_json.get("state_root").and_then(|v| v.as_str()).is_some());
+
+        let missing = client.get(format!("{base}/api/nodes/nonexistent_id")).send().await.expect("GET missing node");
+        assert_eq!(missing.status(), reqwest::StatusCode::NOT_FOUND);
+
+        // CodeTrace scan fixture
+        let ct = client
+            .post(format!("{base}/api/codetrace/scan"))
+            .json(&json!({ "target": "NovaW", "parent": "nova" }))
+            .send()
+            .await
+            .expect("POST /api/codetrace/scan");
+        assert_eq!(ct.status(), reqwest::StatusCode::OK);
+
+        // Archaeology overview
+        let arch = client.get(format!("{base}/api/archaeology/overview")).send().await.expect("GET /api/archaeology/overview");
+        assert_eq!(arch.status(), reqwest::StatusCode::OK);
+
+        // Export bundle -> verify roundtrip
+        let zip_res = client.get(format!("{base}/api/export/bundle")).send().await.expect("GET /api/export/bundle");
+        assert_eq!(zip_res.status(), reqwest::StatusCode::OK);
+        let zip_bytes = zip_res.bytes().await.expect("bundle bytes");
+        assert!(!zip_bytes.is_empty());
+
+        let verify_res = client
+            .post(format!("{base}/api/export/verify"))
+            .body(zip_bytes)
+            .send()
+            .await
+            .expect("POST /api/export/verify");
+        assert_eq!(verify_res.status(), reqwest::StatusCode::OK);
+        let verify_json: Value = verify_res.json().await.expect("verify json");
+        assert_eq!(verify_json.get("valid").and_then(|v| v.as_bool()), Some(true));
+    }
+}

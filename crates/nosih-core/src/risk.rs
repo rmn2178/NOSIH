@@ -1,3 +1,5 @@
+//! Bus-factor, single-maintainer concentration, and succession readiness risk radar.
+
 use crate::graph::GraphState;
 use crate::types::{EdgeType, NodeType};
 use serde::{Deserialize, Serialize};

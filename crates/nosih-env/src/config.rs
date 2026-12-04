@@ -1,3 +1,5 @@
+//! Strongly typed NOSIH configuration model with automatic secret redaction and required-field validation.
+
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 

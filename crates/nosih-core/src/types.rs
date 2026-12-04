@@ -1,3 +1,5 @@
+//! Canonical NOSIH event envelopes, node/edge types, trust levels, and governance state enums.
+
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 

@@ -1,3 +1,5 @@
+//! Inherited upstream credit calculation, basis-point revenue splitting, and Merkle payout proof generation.
+
 use crate::graph::GraphState;
 use crate::types::EdgeType;
 use serde::{Deserialize, Serialize};

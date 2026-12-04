@@ -1,3 +1,5 @@
+//! Authenticated ChaCha20-Poly1305 local encrypted vault for persisting `.env` secrets with owner-only permissions.
+
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine as _;
 use chacha20poly1305::aead::{Aead, KeyInit};

@@ -1951,3 +1951,11 @@ textarea:focus {
     --ink-faint: #525862;
   }
 }
+
+/* WCAG 2.1 AA Contrast Overrides */
+:root, [data-theme="graphite"] {
+  --ink-faint: #8e96a3;
+}
+[data-theme="paper"] {
+  --ink-faint: #525862;
+}

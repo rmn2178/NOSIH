@@ -34,7 +34,7 @@
           <button type="button" id="onboarding-theme-toggle" class="btn btn-ghost btn-sm" title="Switch Theme">
             <span class="theme-label">Graphite</span>
           </button>
-          <button type="button" id="onboarding-close-btn" class="btn btn-ghost btn-sm hidden" title="Return to Workspace">
+          <button type="button" id="onboarding-close-btn" class="btn btn-ghost btn-sm hidden" title="Return to Workspace" data-close>
             Return to Workspace
           </button>
         </div>
@@ -110,11 +110,11 @@
           </div>
           <div class="table-scroll">
             <table class="ledger-table">
-              <thead>
+              <th scope="col"ead>
                 <tr>
-                  <th>Key</th>
-                  <th>Value (Secrets Masked)</th>
-                  <th>Classification</th>
+                  <th scope="col">Key</th>
+                  <th scope="col">Value (Secrets Masked)</th>
+                  <th scope="col">Classification</th>
                 </tr>
               </thead>
               <tbody id="env-parsed-tbody"></tbody>
@@ -147,13 +147,13 @@
 
         <div class="table-scroll">
           <table class="ledger-table">
-            <thead>
+            <th scope="col"ead>
               <tr>
-                <th>Subsystem Probe</th>
-                <th>Status</th>
-                <th>Latency</th>
-                <th>Diagnostics</th>
-                <th>Fix Hint</th>
+                <th scope="col">Subsystem Probe</th>
+                <th scope="col">Status</th>
+                <th scope="col">Latency</th>
+                <th scope="col">Diagnostics</th>
+                <th scope="col">Fix Hint</th>
               </tr>
             </thead>
             <tbody id="checks-tbody">
@@ -418,6 +418,7 @@
 
       <!-- ZONE 3: CENTER STAGE (GRAPH CANVAS + DEDICATED VIEWS) -->
       <main id="main-workspace" class="center-stage" role="main">
+      <h1 class="sr-only">NOSIH Continuity Ledger Workspace</h1>
         <!-- VIEW 1: PROJECT UNIVERSE GRAPH -->
         <section id="view-universe" class="stage-view active">
           <div class="canvas-toolbar">
@@ -428,15 +429,15 @@
               <span id="diff-mode-badge" class="badge badge-brass hidden">DIFF: BEFORE vs AFTER</span>
             </div>
             <div class="canvas-controls">
-              <button type="button" id="btn-zoom-in" class="btn btn-ghost btn-xs mono" title="Zoom In">+</button>
-              <button type="button" id="btn-zoom-out" class="btn btn-ghost btn-xs mono" title="Zoom Out">&minus;</button>
+              <button type="button" id="btn-zoom-in" class="btn btn-ghost btn-xs mono" title="Zoom In" aria-label="Zoom in lineage graph">+</button>
+              <button type="button" id="btn-zoom-out" class="btn btn-ghost btn-xs mono" title="Zoom Out" aria-label="Zoom out lineage graph">&minus;</button>
               <button type="button" id="btn-zoom-fit" class="btn btn-ghost btn-xs" title="Fit Graph">Fit</button>
               <button type="button" id="btn-reset-collapse" class="btn btn-ghost btn-xs" title="Expand All Nodes">Expand All</button>
             </div>
           </div>
 
           <div class="graph-canvas-wrap" id="graph-canvas-wrap">
-            <canvas id="nosih-graph-canvas" tabindex="0" aria-label="Interactive Project Lineage Graph Canvas"></canvas>
+            <canvas id="nosih-graph-canvas" tabindex="0" role="img" aria-label="Interactive Project Lineage Graph Canvas" aria-describedby="graph-canvas-help">Interactive open-source project lineage graph displaying NovaCore, registered forks, CodeTrace derivatives, and succession governance vaults. Use the Left and Right Arrow keys to cycle visible nodes and press Enter to inspect details in the Inspector panel.</canvas><p id="graph-canvas-help" class="sr-only">Use Left and Right Arrow keys to cycle visible nodes; press Enter to inspect the selected node.</p>
             <!-- Hover Mini-Card -->
             <div id="graph-hover-card" class="hover-card hidden" role="tooltip"></div>
             <!-- 3D Orbital Hint -->
@@ -448,9 +449,9 @@
           <!-- BOTTOM TIME MACHINE SCRUBBER -->
           <div class="time-scrubber">
             <div class="scrubber-controls">
-              <button type="button" id="btn-tm-prev" class="btn btn-ghost btn-xs mono" title="Previous Event">&laquo;</button>
+              <button type="button" id="btn-tm-prev" class="btn btn-ghost btn-xs mono" title="Previous Event" aria-label="Previous timeline event">&laquo;</button>
               <button type="button" id="btn-tm-play" class="btn btn-secondary btn-xs" title="Play / Pause History">Play</button>
-              <button type="button" id="btn-tm-next" class="btn btn-ghost btn-xs mono" title="Next Event">&raquo;</button>
+              <button type="button" id="btn-tm-next" class="btn btn-ghost btn-xs mono" title="Next Event" aria-label="Next timeline event">&raquo;</button>
             </div>
             <div class="scrubber-track-wrap">
               <input type="range" id="tm-slider" min="0" max="11" value="11" step="1" aria-label="Time Machine Rewind Slider" />
@@ -663,13 +664,13 @@
             </div>
             <div class="table-scroll">
               <table class="ledger-table">
-                <thead>
+                <th scope="col"ead>
                   <tr>
-                    <th>Time</th>
-                    <th>Caller</th>
-                    <th>Method</th>
-                    <th>Outcome</th>
-                    <th>Diagnostic</th>
+                    <th scope="col">Time</th>
+                    <th scope="col">Caller</th>
+                    <th scope="col">Method</th>
+                    <th scope="col">Outcome</th>
+                    <th scope="col">Diagnostic</th>
                   </tr>
                 </thead>
                 <tbody id="succ-log-tbody">
@@ -725,15 +726,15 @@
             </div>
             <div class="table-scroll">
               <table class="ledger-table">
-                <thead>
+                <th scope="col"ead>
                   <tr>
-                    <th>Grant</th>
-                    <th>Funder</th>
-                    <th>Promised</th>
-                    <th>Executed</th>
-                    <th>Gap</th>
-                    <th>Provenance</th>
-                    <th>Status</th>
+                    <th scope="col">Grant</th>
+                    <th scope="col">Funder</th>
+                    <th scope="col">Promised</th>
+                    <th scope="col">Executed</th>
+                    <th scope="col">Gap</th>
+                    <th scope="col">Provenance</th>
+                    <th scope="col">Status</th>
                   </tr>
                 </thead>
                 <tbody id="arch-grants-tbody"></tbody>
@@ -763,16 +764,16 @@
             <div id="arch-sim-output" class="verify-box hidden" style="margin-bottom:12px"></div>
             <div class="table-scroll">
               <table class="ledger-table">
-                <thead>
+                <th scope="col"ead>
                   <tr>
-                    <th>Package</th>
-                    <th>Ecosystem</th>
-                    <th>Maintainers</th>
-                    <th>Days Silent</th>
-                    <th>Dependents</th>
-                    <th>Annual Funding</th>
-                    <th>Provenance</th>
-                    <th>Risk Flag</th>
+                    <th scope="col">Package</th>
+                    <th scope="col">Ecosystem</th>
+                    <th scope="col">Maintainers</th>
+                    <th scope="col">Days Silent</th>
+                    <th scope="col">Dependents</th>
+                    <th scope="col">Annual Funding</th>
+                    <th scope="col">Provenance</th>
+                    <th scope="col">Risk Flag</th>
                   </tr>
                 </thead>
                 <tbody id="arch-deps-tbody"></tbody>
@@ -794,13 +795,13 @@
           <div class="card">
             <div class="table-scroll">
               <table class="ledger-table">
-                <thead>
+                <th scope="col"ead>
                   <tr>
-                    <th>Severity</th>
-                    <th>Entity</th>
-                    <th>Category</th>
-                    <th>Finding</th>
-                    <th>Action</th>
+                    <th scope="col">Severity</th>
+                    <th scope="col">Entity</th>
+                    <th scope="col">Category</th>
+                    <th scope="col">Finding</th>
+                    <th scope="col">Action</th>
                   </tr>
                 </thead>
                 <tbody id="risk-tbody"></tbody>
@@ -914,6 +915,6 @@
   <script src="viz.js"></script>
   <script src="web3.js"></script>
   <script src="app.js"></script>
-  <script src="/a11y.js" defer></script>
+  <script src="a11y.js" defer></script>
 </body>
 </html>

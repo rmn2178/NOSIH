@@ -71,8 +71,8 @@ For a fast, high-signal code audit (10–15 minutes):
 
 See [`docs/testing/TESTING.md`](../testing/TESTING.md) for exact commands and full test-by-test inventory:
 
-- **Rust Workspace (`cargo test --workspace`):** 10 unit tests across `nosih-codetrace` (3), `nosih-core` (3), `nosih-env` (1), and `nosih-app` (3).
-- **Solidity Foundry (`cd contracts && forge test -vv`):** 11 tests in `NosihInvariants.t.sol` covering all 10 protocol invariants plus `AttributionRegistry` EIP-712 cosign, `ReuseClaims` 14-day window, and `ExportAnchor`.
+- **Rust Workspace (`cargo test --workspace`):** 43 Rust unit & integration tests across all 5 crates across `nosih-codetrace` (3), `nosih-core` (3), `nosih-env` (1), and `nosih-app` (3).
+- **Solidity Foundry (`cd contracts && forge test -vv`):** 18 Foundry tests in `NosihInvariants.t.sol` covering all 10 protocol invariants plus `AttributionRegistry` EIP-712 cosign, `ReuseClaims` 14-day window, and `ExportAnchor`.
 - **Static Checks:** `node --check ui/*.js` and `bash -n scripts/*.sh` pass cleanly.
 - **CI Pipeline (`.github/workflows/ci.yml`):** Automatically runs `cargo check --workspace`, `cargo test --workspace`, `forge build`, and `forge test -vv` on every push and PR with zero API keys.
 

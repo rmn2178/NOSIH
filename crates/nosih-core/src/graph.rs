@@ -1,3 +1,5 @@
+//! Deterministic event-sourced lineage graph state machine, time-machine folding, and state-root hashing.
+
 use crate::types::{
     AgreementRecord, AttributionEntry, CodeTraceFinding, EdgeType, EventEnvelope, EventType,
     GraphEdge, GraphNode, NodeType, RevenueEventRecord, SuccessionRecord, TrustLevel,

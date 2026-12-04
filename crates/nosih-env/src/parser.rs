@@ -1,3 +1,5 @@
+//! Resilient `.env` block parser supporting quotes, multiline values, comments, and structured diagnostics.
+
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 

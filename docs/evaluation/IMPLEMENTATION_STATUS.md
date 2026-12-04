@@ -42,7 +42,7 @@ Every feature below is classified using one of **5 exact status labels**:
 | **WebSocket Live Event Stream (`GET /ws/events`)** | `docs/01 §12.1`, `docs/03 §8.4` | `Planned` | `axum` `ws` feature is enabled in `Cargo.toml`, but no `/ws/events` route is mounted in `crates/nosih-app/src/routes.rs`. |
 | **Notification Webhook / SMTP Dispatch** | `docs/02 Mod I`, `docs/05 §4.2` | `Planned` | `nosih-env/src/checker.rs` validates webhook/SMTP URL configuration, but no runtime alert dispatcher is wired to succession or revenue events. |
 | **Live On-Chain Anvil / Testnet E2E Flows (UI ↔ MetaMask ↔ Contracts)** | `docs/05 §5.2–5.5` | `Not verified` | `ui/web3.js` + `crates/nosih-app/src/sync.rs` + `scripts/deploy-local.sh` are implemented in source, but have not been verified by an automated E2E test suite in CI. |
-| **`.nosihbundle` Offline Tamper & Round-Trip Verification** | `docs/04 §4.2` | `Not verified` | Implemented in `crates/nosih-export/src/{bundler,verifier}.rs` and `scripts/verify-bundle.sh`, but `nosih-export` currently has 0 automated unit tests. |
+| **`.nosihbundle` Offline Tamper & Round-Trip Verification** | `docs/04 §4.2` | `Not verified` | Implemented in `crates/nosih-export/src/{bundler,verifier}.rs` and `scripts/verify-bundle.sh`, but `nosih-export` currently has 5 automated unit & integration tests (`verifier.rs` + `integration_bundle_roundtrip.rs`). |
 
 ---
 
@@ -73,7 +73,7 @@ Reviewers reading `docs/01_...` through `docs/06_...` alongside the source tree 
 6. **5 Consolidated Crates & 27 REST Routes on Port `7878` vs. 7 Crates / Port `8080`/`8787` (`docs/01 §10.2`, `docs/03 §1.2`, `docs/06 §2.1`):**
    - *Design docs `01`–`05`* specify 7 crates (`nosih-core`, `nosih-env`, `nosih-indexer`, `nosih-codetrace`, `nosih-export`, `nosih-server`, `nosih-cli`) on port `8080` or `8787`.
    - *Actual `v0.1.0`* consolidates into **5 workspace crates** (`nosih-core`, `nosih-env`, `nosih-codetrace`, `nosih-export`, `nosih-app`) bound to **`127.0.0.1:7878`** by default.
-   - *Note on `docs/06` drift:* `docs/06 §2.1` states "19 REST API endpoints" and "10 Foundry tests", whereas `v0.1.0` actually mounts **27 REST API routes** in `crates/nosih-app/src/routes.rs` (including `/api/archaeology/*`, `/api/registry/*`, `/api/tx/verify`, `/api/chain/sync`, and succession aliases) and contains **11 Foundry test functions** in `contracts/test/NosihInvariants.t.sol` (10 `test_Invariant*` + 1 coverage test).
+   - *Note on `docs/06` drift:* `docs/06 §2.1` states "19 REST API endpoints" and "10 Foundry tests", whereas `v0.1.0` actually mounts **27 REST API routes** in `crates/nosih-app/src/routes.rs` (including `/api/archaeology/*`, `/api/registry/*`, `/api/tx/verify`, `/api/chain/sync`, and succession aliases) and contains **18 Foundry test functions (`NosihInvariants.t.sol` + `NosihFuzzAndUnit.t.sol`)** in `contracts/test/NosihInvariants.t.sol` (10 `test_Invariant*` + 1 coverage test).
 
 7. **Inline `NosihCrypto.sol` vs. OpenZeppelin Submodules (`docs/01 §12.2`, `docs/04 §1`):**
    - *Design docs `01`–`05`* reference OpenZeppelin and `forge-std` submodules.

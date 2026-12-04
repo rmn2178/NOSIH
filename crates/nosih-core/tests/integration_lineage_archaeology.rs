@@ -96,8 +96,8 @@ fn inherited_credit_and_risk_radar_cover_seeded_projects() {
     assert!(!risk_scores.is_empty());
     for r in &risk_scores {
         assert!(
-            (0.0..=100.0).contains(&r.risk_score),
-            "risk score must stay within [0, 100]"
+            (0.0..=1.0).contains(&r.risk_score),
+            "risk score must stay within [0.0, 1.0]"
         );
     }
 
@@ -122,7 +122,8 @@ fn transaction_archaeology_snapshot_counterfactual_and_report() {
     assert_eq!(sim.dependency_id, *dep_id);
     assert!(sim.simulated_risk_score >= 0.0);
 
-    let (filename, markdown) = build_evidence_report_md(&snap);
-    assert!(filename.ends_with(".md"));
+    let (markdown, sha256) = build_evidence_report_md(&snap);
     assert!(markdown.contains(&snap.project_name));
+    assert_eq!(sha256.len(), 64, "evidence report SHA-256 must be 64 hex chars");
+    assert!(sha256.chars().all(|c| c.is_ascii_hexdigit()));
 }

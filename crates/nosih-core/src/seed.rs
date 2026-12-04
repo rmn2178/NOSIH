@@ -1,3 +1,5 @@
+//! Deterministic seeded NovaCore family event log for local exploration and judge simulation.
+
 use crate::types::{EventEnvelope, EventSource, EventType, TrustLevel, TxStatus};
 use serde_json::json;
 

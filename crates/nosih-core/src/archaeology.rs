@@ -1,3 +1,5 @@
+//! PS-BLK-03 Transaction Archaeology snapshot modeling, counterfactual dependency simulation, and evidence reports.
+
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 

@@ -54,7 +54,7 @@ Open-source governance fails when technical detection is conflated with accusati
 
 - **Paste-All `.env` Onboarding & Live Health Probes:** Paste an entire `.env` file into the UI, encrypt it locally with ChaCha20-Poly1305 (`~/.nosih/env.vault.json`), mask all secrets in API/UI views, and run 7 live subsystem probes before launch.
 - **CodeTrace Reuse Detection (`nosih-codetrace`):** MOSS-style Winnowing fingerprinting, source code normalization, IDF weighting, and Noisy-OR signal aggregation against local directories, public GitHub repos, or built-in fixtures (`NovaW`, `NovaV`, `ControlRepo`).
-- **On-Chain Governance & Voluntary Economics (`contracts/`):** 9 Solidity `0.8.24` contracts enforcing 11 tested invariants (12 Foundry tests)—no payouts without an accepted agreement, exact basis-point splits, no sub-fork inheritance, succession inactivity challenge windows, unauthorized settler revert guards, and anti-double-claim Merkle proofs.
+- **On-Chain Governance & Voluntary Economics (`contracts/`):** 9 Solidity `0.8.24` contracts enforcing 18 Foundry tests (12 invariants + 6 fuzz/unit tests)—no payouts without an accepted agreement, exact basis-point splits, no sub-fork inheritance, succession inactivity challenge windows, unauthorized settler revert guards, and anti-double-claim Merkle proofs.
 - **Software & Transaction Archaeology (`nosih-core`):** Tracks promised vs. executed grant flows and labels every finding explicitly as `On-chain verified`, `Source verified`, or `Inferred`.
 - **Offline-Verifiable Provenance Bundles (`nosih-export`):** Generates deterministic `.nosihbundle` ZIP archives containing `manifest.json`, per-file SHA-256 digests, and a domain-separated `nosih-bundle-root-v1` root hash verifiable completely offline via `nosih verify` or `./scripts/verify-bundle.sh`.
 - **Zero-Dependency Embedded Instrument UI (`ui/`):** Pure HTML/CSS/ES6 JavaScript (including pure-JS Ethereum Keccak-256 and Solidity ABI encoding/decoding in `ui/web3.js`) compiled directly into the `nosih` binary via `rust-embed`.
@@ -160,7 +160,7 @@ nosih/
 │   ├── foundry.toml                # Solc 0.8.24, Cancun EVM, via-IR config
 │   ├── src/                        # 9 core contracts + NosihCrypto.sol
 │   ├── script/DeployNosih.s.sol    # Zero-dependency Foundry deployment script
-│   └── test/NosihInvariants.t.sol  # 11 tested invariants (12 Foundry tests)
+│   └── test/NosihInvariants.t.sol  # 18 Foundry tests (12 invariants + 6 fuzz/unit tests)
 ├── ui/                             # Embedded zero-dependency web UI
 ├── scripts/                        # deploy-local.sh, verify-bundle.sh, build-macos-app.sh
 └── docs/
@@ -268,7 +268,7 @@ Run the full Rust workspace test suite and Foundry smart-contract invariant suit
 cargo check --workspace
 cargo test --workspace
 
-# Solidity smart contracts (compiles 0.8.24 + runs 11 tested invariants / 12 Foundry tests)
+# Solidity smart contracts (compiles 0.8.24 + runs 11 tested invariants / 18 Foundry tests)
 cd contracts && forge test -vv
 
 # Optional: syntax-check embedded UI JavaScript files

@@ -1,3 +1,5 @@
+//! Concurrent live health probes for EVM RPC, deployed contracts, IPFS, GitHub, storage, and notifications.
+
 use crate::config::NosihConfig;
 use chrono::Utc;
 use reqwest::Client;

@@ -1,3 +1,5 @@
+//! Paste-All `.env` configuration parser, secret masking, live subsystem probes, and ChaCha20-Poly1305 vault.
+
 pub mod checker;
 pub mod config;
 pub mod parser;

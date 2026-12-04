@@ -1,3 +1,5 @@
+//! Core domain models, deterministic lineage graph folding, attribution, risk radar, and Transaction Archaeology.
+
 pub mod archaeology;
 pub mod attribution;
 pub mod graph;

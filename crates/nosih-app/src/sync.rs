@@ -272,10 +272,26 @@ pub async fn sync_contract_logs(
 
 /// Checks whether an RPC URL points to a local development node (Anvil/Hardhat).
 pub fn is_localhost_rpc(rpc_url: &str) -> bool {
-    let lower = rpc_url.trim().to_ascii_lowercase();
-    lower.contains("://localhost")
-        || lower.contains("://127.0.0.1")
-        || lower.contains("://[::1]")
+    let trimmed = rpc_url.trim();
+    let after_scheme = trimmed
+        .strip_prefix("http://")
+        .or_else(|| trimmed.strip_prefix("https://"))
+        .or_else(|| trimmed.strip_prefix("HTTP://"))
+        .or_else(|| trimmed.strip_prefix("HTTPS://"));
+    let Some(rest) = after_scheme else {
+        return false;
+    };
+    let authority = rest.split(&['/', '?', '#'][..]).next().unwrap_or("");
+    let host_port = authority.rsplit('@').next().unwrap_or("");
+    let host = if let Some(bracketed) = host_port.strip_prefix('[') {
+        bracketed.split(']').next().unwrap_or("")
+    } else {
+        host_port.split(':').next().unwrap_or("")
+    };
+    matches!(
+        host.to_ascii_lowercase().as_str(),
+        "localhost" | "127.0.0.1" | "::1"
+    )
 }
 
 /// If `rpc_url` targets localhost/127.0.0.1, sends `evm_increaseTime` and `evm_mine`
@@ -293,6 +309,16 @@ pub async fn advance_anvil_time(rpc_url: &str, seconds: i64) -> Result<bool, Str
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn test_is_localhost_rpc_rejects_spoofed_hosts() {
+        assert!(super::is_localhost_rpc("http://127.0.0.1:8545"));
+        assert!(super::is_localhost_rpc("http://localhost:8545/rpc"));
+        assert!(super::is_localhost_rpc("http://[::1]:8545"));
+        assert!(!super::is_localhost_rpc("https://localhost.evil.com"));
+        assert!(!super::is_localhost_rpc("https://evil.com/?x=://localhost"));
+        assert!(!super::is_localhost_rpc("ftp://localhost:8545"));
+    }
+
     use super::*;
 
     #[test]
