@@ -246,7 +246,8 @@ pub async fn sync_contract_logs(
         let topic0_preview = topics
             .first()
             .map(|t| if t.len() > 14 { &t[..14] } else { t.as_str() })
-            .unwrap_or("none");
+            .unwrap_or("none")
+            .to_string();
 
         synced.push(SyncedLog {
             tx_hash: tx_hash.to_string(),
