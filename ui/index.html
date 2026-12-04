@@ -430,6 +430,78 @@
           </div>
         </section>
 
+
+        <!-- VIEW 8: PROJECT REGISTRY & FORK / AGREEMENT MANAGER (PS-BLK-02) -->
+        <section id="view-registry" class="stage-view panel-view">
+          <div class="view-header">
+            <div>
+              <h2>Project Registry &amp; Voluntary Agreement Manager</h2>
+              <p class="muted">Register an original open-source framework with contributor weights &amp; succession policy, then fork it with voluntary revenue sharing or full independence.</p>
+            </div>
+          </div>
+
+          <div class="export-grid">
+            <div class="card">
+              <div class="signin-card-tag mono">STEP 1 · ORIGINAL PROJECT</div>
+              <h3>Register Open-Source Framework</h3>
+              <div class="form-group" style="margin-bottom:8px">
+                <label class="field-label" for="reg-proj-name">Project Name</label>
+                <input type="text" id="reg-proj-name" value="Project A" />
+              </div>
+              <div class="form-group" style="margin-bottom:8px">
+                <label class="field-label" for="reg-proj-repo">Repository URL</label>
+                <input type="text" id="reg-proj-repo" class="mono" value="https://github.com/oss-org/project-a" />
+              </div>
+              <div class="form-group" style="margin-bottom:8px">
+                <label class="field-label" for="reg-proj-contrib">Contributors &amp; Weights (Name:%, comma-separated)</label>
+                <input type="text" id="reg-proj-contrib" class="mono" value="Developer A:40, Developer B:25, Developer C:20, Developer D:15" />
+              </div>
+              <div class="form-group" style="margin-bottom:10px">
+                <label class="field-label" for="reg-proj-succ">Designated Successor &amp; Inactivity Threshold</label>
+                <input type="text" id="reg-proj-succ" class="mono" value="Developer B" />
+              </div>
+              <button type="button" id="btn-reg-project" class="btn btn-primary">Register Project &amp; Policy</button>
+              <div id="reg-project-status" class="status-note mono muted" style="margin-top:8px"></div>
+            </div>
+
+            <div class="card">
+              <div class="signin-card-tag mono">STEP 2 · CREATE FORK &amp; CONSENT</div>
+              <h3>Fork Project &amp; Set Voluntary Agreement</h3>
+              <div class="form-group" style="margin-bottom:8px">
+                <label class="field-label" for="reg-fork-name">Fork Name</label>
+                <input type="text" id="reg-fork-name" value="Fork B" />
+              </div>
+              <div class="form-group" style="margin-bottom:8px">
+                <label class="field-label" for="reg-fork-parent">Parent Project ID</label>
+                <input type="text" id="reg-fork-parent" class="mono" value="project-a" />
+              </div>
+              <div class="form-group" style="margin-bottom:8px">
+                <label class="field-label" for="reg-fork-mode">Voluntary Economic Arrangement</label>
+                <select id="reg-fork-mode">
+                  <option value="share">Voluntarily Accept Revenue-Sharing Agreement</option>
+                  <option value="independent">Operate Independently (0% · OSS Licence Only)</option>
+                </select>
+              </div>
+              <div class="form-group" style="margin-bottom:10px">
+                <label class="field-label" for="reg-fork-pct">Agreed Revenue Share (% — ignored if Independent)</label>
+                <input type="number" id="reg-fork-pct" class="mono" value="20" min="0" max="100" />
+              </div>
+              <button type="button" id="btn-reg-fork" class="btn btn-primary">Create Fork &amp; Record Consent</button>
+              <div id="reg-fork-status" class="status-note mono muted" style="margin-top:8px"></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="section-mini-head">
+              <span>Live Registered Lineage &amp; Agreements</span>
+              <span class="mono muted">SYNCED TO 2D/3D GRAPH &amp; OPENFUND</span>
+            </div>
+            <div id="reg-live-log" class="mono muted" style="font-size:12px;line-height:1.5">
+              Seeded Nova family active (Nova → NovaX 10% funded, NovaY independent). Register a new project or fork above to see it live in the graph and OpenFund simulator.
+            </div>
+          </div>
+        </section>
+
         <!-- VIEW 2: CODETRACE SCANNER -->
         <section id="view-codetrace" class="stage-view panel-view">
           <div class="view-header">
@@ -568,6 +640,105 @@
                     <td colspan="5" class="empty-cell muted">No succession actions executed in this session yet.</td>
                   </tr>
                 </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+
+        <!-- VIEW 7: TRANSACTION ARCHAEOLOGY (PS-BLK-03) -->
+        <section id="view-archaeology" class="stage-view panel-view">
+          <div class="view-header">
+            <div>
+              <h2>Transaction Archaeology (PS-BLK-03)</h2>
+              <p class="muted">Traces grants from foundations to treasuries, contributors, and software dependencies with strict <code class="mono">On-chain verified</code> / <code class="mono">Source verified</code> / <code class="mono">Inferred</code> provenance labels.</p>
+            </div>
+            <button type="button" id="btn-arch-report" class="btn btn-secondary">Download Evidence Report (.md)</button>
+          </div>
+
+          <div class="kpi-grid">
+            <div class="kpi-card">
+              <div class="kpi-label">PROMISED VS EXECUTED</div>
+              <div class="kpi-value mono" id="arch-kpi-executed">₹72,00,000</div>
+              <div class="kpi-sub mono" id="arch-kpi-gap">Promised ₹80L · Gap ₹8L</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">DEVELOPER PAYOUTS</div>
+              <div class="kpi-value mono" id="arch-kpi-devs">₹44,00,000</div>
+              <div class="kpi-sub mono">On-chain verified transfers</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">OPS &amp; AUDITS</div>
+              <div class="kpi-value mono" id="arch-kpi-ops">₹28,00,000</div>
+              <div class="kpi-sub mono">Source verified (IPFS CID)</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">UNDERFUNDED CRITICAL DEPS</div>
+              <div class="kpi-value mono" id="arch-kpi-underfunded">2 Flagged</div>
+              <div class="kpi-sub mono">Single-maintainer / ₹0–₹45k</div>
+            </div>
+          </div>
+
+          <div id="arch-flow-viz" class="stack-md"></div>
+
+          <div class="card">
+            <div class="section-mini-head">
+              <span>Promised vs. Executed Grant Ledger</span>
+              <span class="mono muted">ON-CHAIN AUDIT</span>
+            </div>
+            <div class="table-scroll">
+              <table class="ledger-table">
+                <thead>
+                  <tr>
+                    <th>Grant</th>
+                    <th>Funder</th>
+                    <th>Promised</th>
+                    <th>Executed</th>
+                    <th>Gap</th>
+                    <th>Provenance</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody id="arch-grants-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="section-mini-head">
+              <span>Underfunded Critical Dependencies &amp; Counterfactual Maintenance-Risk Simulator</span>
+              <span class="mono muted">SIMULATED RISK — NOT A PREDICTION</span>
+            </div>
+            <div class="of-controls-grid" style="margin-bottom:12px">
+              <div class="form-group">
+                <label class="field-label" for="arch-dep-select">Select Dependency to Simulate Abandonment</label>
+                <select id="arch-dep-select">
+                  <option value="dep-keccak-tiny">keccak-tiny-wasm (1 maintainer · ₹0/yr · 418 dependents)</option>
+                  <option value="dep-abi-codec">evm-abi-fastcodec (1 maintainer · ₹45k/yr · 276 dependents)</option>
+                  <option value="dep-ethers">ethers-provider-core (7 maintainers · ₹35L/yr · 1,920 dependents)</option>
+                  <option value="dep-merkle-rs">sorted-merkle-proof (2 maintainers · ₹4.2L/yr · 95 dependents)</option>
+                </select>
+              </div>
+              <div class="form-group of-btn-align">
+                <button type="button" id="btn-arch-simulate" class="btn btn-primary">Run Counterfactual Simulation</button>
+              </div>
+            </div>
+            <div id="arch-sim-output" class="verify-box hidden" style="margin-bottom:12px"></div>
+            <div class="table-scroll">
+              <table class="ledger-table">
+                <thead>
+                  <tr>
+                    <th>Package</th>
+                    <th>Ecosystem</th>
+                    <th>Maintainers</th>
+                    <th>Days Silent</th>
+                    <th>Dependents</th>
+                    <th>Annual Funding</th>
+                    <th>Provenance</th>
+                    <th>Risk Flag</th>
+                  </tr>
+                </thead>
+                <tbody id="arch-deps-tbody"></tbody>
               </table>
             </div>
           </div>

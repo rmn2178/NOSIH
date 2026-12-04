@@ -483,7 +483,97 @@
     `;
   }
 
+
+  /* --------------------------------------------------------------------------
+     6. TRANSACTION ARCHAEOLOGY FLOW SVG (PS-BLK-03: MONEY -> CODE -> DEPS)
+     -------------------------------------------------------------------------- */
+  function renderArchaeologyFlow(containerEl) {
+    if (!containerEl) return;
+    containerEl.innerHTML = `
+      <div class="card viz-card">
+        <div class="section-mini-head">
+          <span>Transaction Archaeology Graph — Money → People → Code → Dependencies</span>
+          <span class="mono muted">SOLID = VERIFIED · DASHED = INFERRED</span>
+        </div>
+        <div class="viz-svg-wrap">
+          <svg viewBox="0 0 760 218" width="100%" height="218" role="img" aria-label="Transaction Archaeology Flow">
+            <!-- Column 1: Grants -->
+            <rect x="12" y="20" width="154" height="54" rx="3" fill="var(--sage)" fill-opacity="0.14" stroke="var(--sage)" stroke-width="1.2" />
+            <text x="20" y="39" class="viz-title">Open Infra Foundation</text>
+            <text x="20" y="54" class="viz-mono">₹42L / ₹50L promised</text>
+            <text x="20" y="67" class="viz-muted">Gap: ₹8L pending</text>
+
+            <rect x="12" y="90" width="154" height="44" rx="3" fill="var(--sage)" fill-opacity="0.12" stroke="var(--sage)" stroke-width="1" />
+            <text x="20" y="109" class="viz-title">Ecosystem Retro Pool</text>
+            <text x="20" y="124" class="viz-mono">₹20L executed (100%)</text>
+
+            <rect x="12" y="150" width="154" height="44" rx="3" fill="var(--sage)" fill-opacity="0.10" stroke="var(--sage)" stroke-width="1" />
+            <text x="20" y="169" class="viz-title">Core Treasury Alloc.</text>
+            <text x="20" y="184" class="viz-mono">₹10L executed (100%)</text>
+
+            <!-- Edges Col 1 -> Col 2 (On-chain verified) -->
+            <path d="M 166 47 C 190 47, 190 95, 212 95" fill="none" stroke="var(--sage)" stroke-width="2" />
+            <path d="M 166 112 L 212 112" fill="none" stroke="var(--sage)" stroke-width="1.5" />
+            <path d="M 166 172 C 190 172, 190 128, 212 128" fill="none" stroke="var(--sage)" stroke-width="1.5" />
+
+            <!-- Column 2: Treasury Multisig -->
+            <rect x="212" y="68" width="144" height="84" rx="3" fill="var(--steel)" fill-opacity="0.16" stroke="var(--steel)" stroke-width="1.4" />
+            <text x="220" y="90" class="viz-title">Nova Treasury</text>
+            <text x="220" y="106" class="viz-mono">0x7rea...5000</text>
+            <text x="220" y="122" class="viz-mono" fill="var(--sage)">₹72L On-chain In</text>
+            <text x="220" y="138" class="viz-muted">₹44L Devs · ₹28L Ops</text>
+
+            <!-- Edges Col 2 -> Col 3 -->
+            <path d="M 356 90 C 378 90, 382 46, 404 46" fill="none" stroke="var(--sage)" stroke-width="1.8" />
+            <path d="M 356 110 L 404 110" fill="none" stroke="var(--sage)" stroke-width="1.6" />
+            <path d="M 356 134 C 378 134, 382 172, 404 172" fill="none" stroke="var(--steel)" stroke-width="1.4" />
+
+            <!-- Column 3: Contributors & Ops -->
+            <rect x="404" y="20" width="144" height="50" rx="3" fill="var(--steel)" fill-opacity="0.12" stroke="var(--steel)" stroke-width="1" />
+            <text x="412" y="39" class="viz-title">Alice (@alice)</text>
+            <text x="412" y="54" class="viz-mono">₹26L · On-chain ✓</text>
+
+            <rect x="404" y="84" width="144" height="50" rx="3" fill="var(--steel)" fill-opacity="0.12" stroke="var(--steel)" stroke-width="1" />
+            <text x="412" y="103" class="viz-title">Dev A (47 PRs)</text>
+            <text x="412" y="118" class="viz-mono">₹18L · Work Inferred</text>
+
+            <rect x="404" y="148" width="144" height="46" rx="3" fill="var(--slate)" fill-opacity="0.14" stroke="var(--slate)" stroke-width="1" />
+            <text x="412" y="167" class="viz-title">Infra &amp; Audits</text>
+            <text x="412" y="182" class="viz-mono">₹28L · Source Verified</text>
+
+            <!-- Edges Col 3 -> Col 4 (Inferred work link + Source verified deps) -->
+            <path d="M 548 45 C 572 45, 574 48, 596 48" fill="none" stroke="var(--ochre)" stroke-width="1.4" stroke-dasharray="4 3" />
+            <path d="M 548 109 C 572 109, 574 114, 596 114" fill="none" stroke="var(--ochre)" stroke-width="1.4" stroke-dasharray="4 3" />
+            <path d="M 548 118 C 574 118, 574 172, 596 172" fill="none" stroke="var(--steel)" stroke-width="1.2" />
+
+            <!-- Column 4: Critical Dependencies -->
+            <rect x="596" y="20" width="152" height="56" rx="3" fill="var(--crimson)" fill-opacity="0.14" stroke="var(--crimson)" stroke-width="1.3" stroke-dasharray="4 2" />
+            <text x="604" y="38" class="viz-title">keccak-tiny-wasm</text>
+            <text x="604" y="53" class="viz-mono" fill="var(--crimson)">₹0 Funded · 1 Maint.</text>
+            <text x="604" y="67" class="viz-muted">418 dependents · 214d</text>
+
+            <rect x="596" y="88" width="152" height="54" rx="3" fill="var(--ochre)" fill-opacity="0.14" stroke="var(--ochre)" stroke-width="1.2" stroke-dasharray="4 2" />
+            <text x="604" y="106" class="viz-title">evm-abi-fastcodec</text>
+            <text x="604" y="121" class="viz-mono" fill="var(--ochre)">₹45k/yr · 1 Maint.</text>
+            <text x="604" y="135" class="viz-muted">276 dependents · 162d</text>
+
+            <rect x="596" y="154" width="152" height="42" rx="3" fill="var(--sage)" fill-opacity="0.10" stroke="var(--sage)" stroke-width="1" />
+            <text x="604" y="172" class="viz-title">ethers-provider-core</text>
+            <text x="604" y="187" class="viz-mono">₹35L/yr · 7 Maint. ✓</text>
+          </svg>
+        </div>
+        <div class="viz-legend">
+          <span><i class="viz-swatch" style="background:var(--sage)"></i>On-chain verified (EVM tx)</span>
+          <span><i class="viz-swatch" style="background:var(--steel)"></i>Source verified (GitHub / NPM / IPFS)</span>
+          <span><i class="viz-swatch" style="background:var(--ochre)"></i>Inferred (dashed — logical link, not payment proof)</span>
+          <span><i class="viz-swatch" style="background:var(--crimson)"></i>Underfunded Critical Dependency</span>
+        </div>
+      </div>
+    `;
+  }
+
   window.NosihViz = {
+    renderArchaeologyFlow,
     renderCreditMatrix,
     renderRevenueSankey,
     renderCodeTraceTreemap,

@@ -10,6 +10,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::Utc;
 use nosih_codetrace::{scan_repository, ReuseTier};
+use nosih_core::archaeology::{build_evidence_report_md, seed_archaeology_snapshot, simulate_counterfactual};
 use nosih_core::attribution::{compute_inherited_credit, split_revenue_bps};
 use nosih_core::graph::{diff_states, fold_events_until};
 use nosih_core::risk::compute_risk_radar;
@@ -47,6 +48,11 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/api/export/bundle", get(get_export_bundle))
         .route("/api/export/verify", post(post_export_verify))
         .route("/api/export/attribution-pack", get(get_export_attribution_pack))
+        .route("/api/archaeology/overview", get(get_archaeology_overview))
+        .route("/api/archaeology/simulate", post(post_archaeology_simulate))
+        .route("/api/archaeology/report", get(get_archaeology_report))
+        .route("/api/registry/project", post(post_registry_project))
+        .route("/api/registry/fork", post(post_registry_fork))
         .fallback(serve_embedded_asset)
         .layer(CorsLayer::permissive())
         .with_state(state)
@@ -1111,7 +1117,7 @@ async fn get_export_attribution_pack(State(state): State<Arc<AppState>>) -> Json
     let lineage_json = json!({
         "schema": "nosih.lineage/1",
         "state_root": graph.state_root(),
-        "project_count": graph.nodes.values().filter(|n| matches!(n.node_type, NodeType::RootProject | NodeType::RegisteredFork | NodeType::DetectedDerivative | NodeType::IndependentProject)).count(),
+        "project_count": graph.nodes.values().filter(|n| matches!(n.node_type, NodeType::Project | NodeType::Fork | NodeType::Component | NodeType::Repository)).count(),
         "novax_credit": novax_credit,
         "licence_override": false
     });
@@ -1122,5 +1128,295 @@ async fn get_export_attribution_pack(State(state): State<Arc<AppState>>) -> Json
         "project_count": lineage_json["project_count"],
         "attribution_md": md,
         "lineage_json": lineage_json
+    }))
+}
+
+
+/// `GET /api/archaeology/overview` — PS-BLK-03 Transaction Archaeology snapshot
+async fn get_archaeology_overview() -> Json<Value> {
+    let snapshot = seed_archaeology_snapshot();
+    Json(json!({
+        "ok": true,
+        "snapshot": snapshot
+    }))
+}
+
+#[derive(Debug, Deserialize)]
+struct ArchaeologySimulateRequest {
+    #[serde(default = "default_arch_dep")]
+    dependency_id: String,
+}
+
+fn default_arch_dep() -> String {
+    "dep-keccak-tiny".to_string()
+}
+
+/// `POST /api/archaeology/simulate` — Counterfactual maintenance-risk simulation
+async fn post_archaeology_simulate(Json(req): Json<ArchaeologySimulateRequest>) -> Json<Value> {
+    let snapshot = seed_archaeology_snapshot();
+    let result = simulate_counterfactual(&snapshot, &req.dependency_id);
+    Json(json!({
+        "ok": true,
+        "simulation": result
+    }))
+}
+
+/// `GET /api/archaeology/report` — Downloadable provenance-labeled Markdown evidence report
+async fn get_archaeology_report() -> Json<Value> {
+    let snapshot = seed_archaeology_snapshot();
+    let (report_md, sha256) = build_evidence_report_md(&snapshot);
+    Json(json!({
+        "ok": true,
+        "sha256": sha256,
+        "report_md": report_md
+    }))
+}
+
+
+#[derive(Debug, Deserialize)]
+struct ContributorInput {
+    name: String,
+    weight_bps: u16,
+}
+
+#[derive(Debug, Deserialize)]
+struct RegisterProjectRequest {
+    name: String,
+    #[serde(default = "default_repo_url")]
+    repo_url: String,
+    #[serde(default = "default_license")]
+    license: String,
+    #[serde(default = "default_successor")]
+    successor: String,
+    #[serde(default = "default_inactivity_days")]
+    inactivity_days: u32,
+    #[serde(default)]
+    contributors: Vec<ContributorInput>,
+}
+
+fn default_repo_url() -> String {
+    "https://github.com/oss-org/framework".to_string()
+}
+fn default_license() -> String {
+    "Apache-2.0".to_string()
+}
+fn default_successor() -> String {
+    "Dev B".to_string()
+}
+fn default_inactivity_days() -> u32 {
+    90
+}
+
+/// `POST /api/registry/project` — interactively register an original OSS project, contributors & succession policy
+async fn post_registry_project(
+    State(state): State<Arc<AppState>>,
+    Json(req): Json<RegisterProjectRequest>,
+) -> Json<Value> {
+    let pid = normalize_subject_id(&req.name);
+    let now_ts = state.effective_now_ts().await;
+    let actor = state.auth.read().await.persona.clone();
+    let mut created_events = Vec::new();
+
+    let proj_ev = state
+        .append_event(EventEnvelope {
+            id: format!("evt-proj-{}", &Uuid::new_v4().to_string()[..8]),
+            seq: 0,
+            timestamp: now_ts,
+            event_type: EventType::ProjectRegistered,
+            source: EventSource::OnChain,
+            trust_level: TrustLevel::L5,
+            actor_id: actor.clone(),
+            subject_id: pid.clone(),
+            tx_hash: Some(format!("0x{:064x}", now_ts as u128)),
+            cid: Some(format!("bafyproj{}", &Uuid::new_v4().to_string()[..12])),
+            summary: format!("ProjectRegistered: {} ({})", req.name, req.license),
+            payload: json!({
+                "name": req.name,
+                "repo_url": req.repo_url,
+                "license": req.license
+            }),
+        })
+        .await;
+    created_events.push(proj_ev);
+
+    let contributors = if req.contributors.is_empty() {
+        vec![
+            ContributorInput { name: "Developer A".to_string(), weight_bps: 4000 },
+            ContributorInput { name: "Developer B".to_string(), weight_bps: 2500 },
+            ContributorInput { name: "Developer C".to_string(), weight_bps: 2000 },
+            ContributorInput { name: "Developer D".to_string(), weight_bps: 1500 },
+        ]
+    } else {
+        req.contributors
+    };
+
+    for (idx, c) in contributors.iter().enumerate() {
+        let cid = normalize_subject_id(&c.name);
+        let ev = state
+            .append_event(EventEnvelope {
+                id: format!("evt-contrib-{}", &Uuid::new_v4().to_string()[..8]),
+                seq: 0,
+                timestamp: now_ts + (idx as i64) + 1,
+                event_type: EventType::ContributorAdded,
+                source: EventSource::OnChain,
+                trust_level: TrustLevel::L4,
+                actor_id: actor.clone(),
+                subject_id: pid.clone(),
+                tx_hash: Some(format!("0x{:064x}", (now_ts + idx as i64 + 1) as u128)),
+                cid: None,
+                summary: format!("ContributorAdded: {} ({:.1}%) on {}", c.name, c.weight_bps as f64 / 100.0, req.name),
+                payload: json!({
+                    "contributor_id": cid,
+                    "contributor_name": c.name,
+                    "weight_bps": c.weight_bps,
+                    "role": if idx == 0 { "Lead Maintainer" } else { "Core Contributor" }
+                }),
+            })
+            .await;
+        created_events.push(ev);
+    }
+
+    let succ_ev = state
+        .append_event(EventEnvelope {
+            id: format!("evt-pol-{}", &Uuid::new_v4().to_string()[..8]),
+            seq: 0,
+            timestamp: now_ts + (contributors.len() as i64) + 2,
+            event_type: EventType::SuccessionPolicyCreated,
+            source: EventSource::OnChain,
+            trust_level: TrustLevel::L5,
+            actor_id: actor.clone(),
+            subject_id: pid.clone(),
+            tx_hash: Some(format!("0x{:064x}", (now_ts + 99) as u128)),
+            cid: Some(format!("bafypol{}", &Uuid::new_v4().to_string()[..12])),
+            summary: format!("SuccessionPolicyCreated: {}d inactivity -> {}", req.inactivity_days, req.successor),
+            payload: json!({
+                "primary_maintainer_id": actor,
+                "designated_successors": [req.successor],
+                "inactivity_threshold_days": req.inactivity_days
+            }),
+        })
+        .await;
+    created_events.push(succ_ev);
+
+    let all_events = state.events.read().await.clone();
+    let root_hash = fold_events_until(&all_events, None).state_root();
+
+    Json(json!({
+        "ok": true,
+        "project_id": pid,
+        "events_created": created_events.len(),
+        "state_root": root_hash
+    }))
+}
+
+#[derive(Debug, Deserialize)]
+struct RegisterForkRequest {
+    name: String,
+    #[serde(default = "default_parent_name")]
+    parent_id: String,
+    #[serde(default = "default_repo_url")]
+    repo_url: String,
+    /// If true, voluntarily accepts revenue-sharing agreement; if false, operates independently
+    #[serde(default)]
+    accept_revenue_share: bool,
+    #[serde(default)]
+    revenue_share_bps: u16,
+}
+
+/// `POST /api/registry/fork` — interactively create a fork with voluntary agreement or independence declaration
+async fn post_registry_fork(
+    State(state): State<Arc<AppState>>,
+    Json(req): Json<RegisterForkRequest>,
+) -> Json<Value> {
+    let fid = normalize_subject_id(&req.name);
+    let parent_id = normalize_subject_id(&req.parent_id);
+    let now_ts = state.effective_now_ts().await;
+    let actor = state.auth.read().await.persona.clone();
+
+    let fork_ev = state
+        .append_event(EventEnvelope {
+            id: format!("evt-fork-{}", &Uuid::new_v4().to_string()[..8]),
+            seq: 0,
+            timestamp: now_ts,
+            event_type: EventType::ForkCreated,
+            source: EventSource::OnChain,
+            trust_level: TrustLevel::L4,
+            actor_id: actor.clone(),
+            subject_id: fid.clone(),
+            tx_hash: Some(format!("0x{:064x}", now_ts as u128)),
+            cid: None,
+            summary: format!("ForkCreated: {} forked from {}", req.name, parent_id),
+            payload: json!({
+                "name": req.name,
+                "parent_id": parent_id,
+                "repo_url": req.repo_url
+            }),
+        })
+        .await;
+
+    let agr_ev = if req.accept_revenue_share && req.revenue_share_bps > 0 {
+        state
+            .append_event(EventEnvelope {
+                id: format!("evt-agr-{}", &Uuid::new_v4().to_string()[..8]),
+                seq: 0,
+                timestamp: now_ts + 1,
+                event_type: EventType::AgreementSigned,
+                source: EventSource::OnChain,
+                trust_level: TrustLevel::L5,
+                actor_id: actor,
+                subject_id: fid.clone(),
+                tx_hash: Some(format!("0x{:064x}", (now_ts + 1) as u128)),
+                cid: Some(format!("bafyagr{}", &Uuid::new_v4().to_string()[..12])),
+                summary: format!(
+                    "AgreementSigned: {} voluntarily shares {:.1}% ({} bps) with {}",
+                    req.name,
+                    req.revenue_share_bps as f64 / 100.0,
+                    req.revenue_share_bps,
+                    parent_id
+                ),
+                payload: json!({
+                    "agreement_id": format!("agr-{}", fid),
+                    "upstream_project_id": parent_id,
+                    "title": format!("{} Voluntary Revenue Share", req.name),
+                    "revenue_share_bps": req.revenue_share_bps,
+                    "funding_status": "Active"
+                }),
+            })
+            .await
+    } else {
+        state
+            .append_event(EventEnvelope {
+                id: format!("evt-ind-{}", &Uuid::new_v4().to_string()[..8]),
+                seq: 0,
+                timestamp: now_ts + 1,
+                event_type: EventType::ForkDeclaredIndependent,
+                source: EventSource::OnChain,
+                trust_level: TrustLevel::L5,
+                actor_id: actor,
+                subject_id: fid.clone(),
+                tx_hash: Some(format!("0x{:064x}", (now_ts + 1) as u128)),
+                cid: Some(format!("bafyind{}", &Uuid::new_v4().to_string()[..12])),
+                summary: format!(
+                    "ForkDeclaredIndependent: {} operates independently under OSS licence (0% revenue share)",
+                    req.name
+                ),
+                payload: json!({
+                    "upstream_project_id": parent_id,
+                    "funding_status": "Independent"
+                }),
+            })
+            .await
+    };
+
+    let all_events = state.events.read().await.clone();
+    let root_hash = fold_events_until(&all_events, None).state_root();
+
+    Json(json!({
+        "ok": true,
+        "fork_id": fid,
+        "parent_id": parent_id,
+        "mode": if req.accept_revenue_share && req.revenue_share_bps > 0 { "voluntary_revenue_share" } else { "independent" },
+        "events": [fork_ev, agr_ev],
+        "state_root": root_hash
     }))
 }
