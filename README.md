@@ -8,12 +8,12 @@
 
 **NOSIH** (`Detect Lineage -> Attribute Credit -> Fund by Consent -> Continue Authority`) is an open-source governance and provenance runtime packaged as a single compiled Rust executable (`nosih`) with an embedded, zero-dependency web UI and 9 Foundry Solidity contracts.
 
-## 2. Problem Statement (`PS-BLK-02` & `PS-BLK-03`)
+## 2. Problem Statement (`PS-BLK-02` )
 
 Modern Git hosting preserves point-in-time snapshots of source code, but breaks down across two systemic open-source failures:
 
 - **PS-BLK-02 — The Unfinished Internet (Open-Source Continuity):** When repositories are forked, copied with stripped Git history, vendored into commercial products, or abandoned by an unreachable maintainer, ecosystems lose four essentials: **cross-fork lineage**, **portable contributor attribution**, **voluntary upstream funding**, and **verifiable maintainer succession**.
-- **PS-BLK-03 — Software & Transaction Archaeology:** Open-source grant disbursements, treasury transfers, and downstream funding trails are frequently fragmented across wallets, repositories, and off-chain announcements. Without explicit provenance labeling, inferred links are easily conflated with on-chain verified facts, obscuring discrepancies between promised and executed grants.
+
 
 > See the full judge-ready requirement-to-code traceability table in **[docs/evaluation/PS_ALIGNMENT_MATRIX.md](docs/evaluation/PS_ALIGNMENT_MATRIX.md)**.
 
