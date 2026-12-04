@@ -94,9 +94,12 @@ fn normalization_and_winnowing_detect_renamed_copy_with_high_containment() {
 
 #[test]
 fn winnow_handles_short_inputs_without_panicking() {
+    assert!(winnow_tokens(&[], 12, 10).is_empty());
+
     let tiny = vec!["fn".to_string(), "a".to_string()];
     let fps = winnow_tokens(&tiny, 12, 10);
-    assert!(fps.is_empty());
+    assert_eq!(fps.len(), 1);
+    assert_eq!(fps[0].position, 0);
 }
 
 #[test]

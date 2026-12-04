@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Build a standalone macOS Nosih.app bundle and archive it as a .zip file.
+# Build a standalone native macOS Nosih.app bundle and archive it as a .zip file.
 #
 # Usage:
 #   ./scripts/build-macos-app.sh [--binary PATH] [--output-dir DIR] [--zip-name NAME] [--version VER]
@@ -67,66 +67,12 @@ RESOURCES_DIR="${CONTENTS_DIR}/Resources"
 
 mkdir -p "${MACOS_DIR}" "${RESOURCES_DIR}"
 
-# Copy compiled Rust binary as nosih-bin so the launcher wrapper can manage startup and UI opening.
-cp "${BINARY_PATH}" "${MACOS_DIR}/nosih-bin"
-chmod +x "${MACOS_DIR}/nosih-bin"
-
-# Create the launcher wrapper at Contents/MacOS/nosih.
-cat > "${MACOS_DIR}/nosih" << 'EOF'
-#!/usr/bin/env bash
-set -euo pipefail
-
-APP_MACOS_DIR="$(cd "$(dirname "$0")" && pwd)"
-NOSIH_BIN="${APP_MACOS_DIR}/nosih-bin"
-
-export NOSIH_DATA_DIR="${NOSIH_DATA_DIR:-$HOME/.nosih-data}"
-mkdir -p "${NOSIH_DATA_DIR}"
-
-# Load user .env if present in the data directory.
-if [[ -f "${NOSIH_DATA_DIR}/.env" ]]; then
-  set -a
-  # shellcheck disable=SC1091
-  source "${NOSIH_DATA_DIR}/.env"
-  set +a
-fi
-
-HOST="${NOSIH_HOST:-127.0.0.1}"
-PORT="${NOSIH_PORT:-7878}"
-BIND_ADDR="${BIND_ADDR:-${HOST}:${PORT}}"
-URL="http://${BIND_ADDR}"
-LOG_FILE="${NOSIH_DATA_DIR}/nosih.log"
-PID_FILE="${NOSIH_DATA_DIR}/nosih.pid"
-
-is_running() {
-  if [[ -f "${PID_FILE}" ]]; then
-    local pid
-    pid="$(cat "${PID_FILE}" 2>/dev/null || true)"
-    if [[ -n "${pid}" ]] && kill -0 "${pid}" 2>/dev/null; then
-      return 0
-    fi
-  fi
-  return 1
-}
-
-if ! is_running; then
-  nohup "${NOSIH_BIN}" serve --bind "${BIND_ADDR}" --no-open >> "${LOG_FILE}" 2>&1 &
-  echo $! > "${PID_FILE}"
-  # Wait briefly for the local web UI to accept connections.
-  for _ in $(seq 1 30); do
-    if command -v curl >/dev/null 2>&1 && curl -fsS "${URL}" >/dev/null 2>&1; then
-      break
-    fi
-    sleep 0.25
-  done
-fi
-
-if command -v open >/dev/null 2>&1; then
-  open "${URL}"
-fi
-EOF
+# Install the compiled native Rust desktop binary directly as Contents/MacOS/nosih
+# so double-clicking Nosih.app launches the native WKWebView window with no Terminal or browser tab.
+cp "${BINARY_PATH}" "${MACOS_DIR}/nosih"
 chmod +x "${MACOS_DIR}/nosih"
 
-# Create macOS Info.plist metadata.
+# Create macOS Info.plist with NSAllowsLocalNetworking enabled for the internal loopback WebView runtime.
 cat > "${CONTENTS_DIR}/Info.plist" << EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -150,11 +96,16 @@ cat > "${CONTENTS_DIR}/Info.plist" << EOF
   <string>12.0</string>
   <key>NSHighResolutionCapable</key>
   <true/>
+  <key>NSAppTransportSecurity</key>
+  <dict>
+    <key>NSAllowsLocalNetworking</key>
+    <true/>
+  </dict>
 </dict>
 </plist>
 EOF
 
-# Also copy the .app bundle into OUTPUT_DIR for local inspection/use.
+# Copy the .app bundle into OUTPUT_DIR for DMG packaging or local use.
 rm -rf "${OUTPUT_DIR}/Nosih.app"
 cp -R "${APP_DIR}" "${OUTPUT_DIR}/Nosih.app"
 
@@ -167,5 +118,5 @@ else
   (cd "${STAGE_DIR}" && zip -rqy "${ZIP_PATH}" Nosih.app)
 fi
 
-echo "Created macOS bundle: ${OUTPUT_DIR}/Nosih.app"
-echo "Created macOS archive: ${ZIP_PATH}"
+echo "Created native macOS bundle: ${OUTPUT_DIR}/Nosih.app"
+echo "Created native macOS archive: ${ZIP_PATH}"

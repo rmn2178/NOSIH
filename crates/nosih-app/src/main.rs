@@ -1,6 +1,7 @@
-//! `nosih` — Main Axum web server, Clap CLI, and embedded UI host.
+//! `nosih` — Native Desktop Application, Embedded UI Runtime, and Clap CLI.
 
 mod assets;
+mod desktop;
 mod routes;
 mod state;
 mod sync;
@@ -11,7 +12,6 @@ use nosih_codetrace::scan_repository;
 use nosih_env::checker::run_all_checks;
 use nosih_env::config::NosihConfig;
 use nosih_env::parser::parse_env_blob;
-use nosih_env::vault::{default_vault_path, load_encrypted_vault};
 use nosih_export::verify_bundle_bytes;
 use state::AppState;
 use std::fs;
@@ -24,7 +24,7 @@ use tracing_subscriber::EnvFilter;
 #[command(
     name = "nosih",
     version,
-    about = "NOSIH — Open-Source Lineage, Attribution, OpenFund & Succession Governance"
+    about = "NOSIH — Native Desktop App for Open-Source Lineage, Attribution, OpenFund & Succession"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -33,7 +33,9 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Commands {
-    /// Start the NOSIH local web server and embedded UI (default when run with no arguments)
+    /// Launch the standalone NOSIH native desktop application window (default)
+    App,
+    /// Run NOSIH in headless HTTP server mode (for CI, Docker, or remote servers)
     Serve {
         /// Bind address (overrides BIND_ADDR env var; default 127.0.0.1:7878)
         #[arg(long)]
@@ -42,14 +44,14 @@ enum Commands {
         #[arg(long)]
         no_open: bool,
     },
-    /// Single-command local dev launcher (detects local Anvil/Foundry & starts Nosih)
+    /// Single-command local dev launcher (detects local Anvil/Foundry & starts NOSIH)
     Dev {
         /// Bind address (default 127.0.0.1:7878)
         #[arg(long)]
         bind: Option<String>,
-        /// Do not automatically open the browser
+        /// Run in headless server mode instead of opening the native desktop window
         #[arg(long)]
-        no_open: bool,
+        headless: bool,
     },
     /// Environment configuration utilities
     Env {
@@ -81,8 +83,7 @@ enum EnvCommands {
     },
 }
 
-#[tokio::main]
-async fn main() -> Result<()> {
+fn main() -> Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(
             EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
@@ -92,15 +93,42 @@ async fn main() -> Result<()> {
     let cli = Cli::parse();
 
     match cli.command {
-        None => run_serve(None, false).await,
-        Some(Commands::Serve { bind, no_open }) => run_serve(bind, no_open).await,
-        Some(Commands::Dev { bind, no_open }) => run_dev(bind, no_open).await,
+        None | Some(Commands::App) => {
+            if desktop::is_headless_environment() {
+                tracing::warn!(
+                    "No desktop display detected ($DISPLAY/$WAYLAND_DISPLAY unset); falling back to headless server mode"
+                );
+                run_async(run_serve(None, true))
+            } else {
+                desktop::launch_native_app()
+            }
+        }
+        Some(Commands::Serve { bind, no_open }) => run_async(run_serve(bind, no_open)),
+        Some(Commands::Dev { bind, headless }) => {
+            print_dev_toolchain_status();
+            if headless || desktop::is_headless_environment() {
+                run_async(run_serve(bind, true))
+            } else {
+                desktop::launch_native_app()
+            }
+        }
         Some(Commands::Env {
             action: EnvCommands::Check { file },
-        }) => run_env_check(&file).await,
-        Some(Commands::Scan { target, parent }) => run_scan(&target, &parent).await,
+        }) => run_async(run_env_check(&file)),
+        Some(Commands::Scan { target, parent }) => run_async(run_scan(&target, &parent)),
         Some(Commands::Verify { bundle }) => run_verify(&bundle),
     }
+}
+
+fn run_async<F>(future: F) -> Result<()>
+where
+    F: std::future::Future<Output = Result<()>>,
+{
+    tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .context("Failed to initialize Tokio runtime")?
+        .block_on(future)
 }
 
 async fn run_serve(bind_arg: Option<String>, no_open: bool) -> Result<()> {
@@ -108,28 +136,7 @@ async fn run_serve(bind_arg: Option<String>, no_open: bool) -> Result<()> {
         .or_else(|| std::env::var("BIND_ADDR").ok().filter(|s| !s.trim().is_empty()))
         .unwrap_or_else(|| "127.0.0.1:7878".to_string());
 
-    // Attempt to restore persisted encrypted vault on startup if present
-    let vault_path = default_vault_path();
-    let (initial_cfg, preconfigured) = if vault_path.exists() {
-        match load_encrypted_vault(&vault_path, None) {
-            Ok(raw_env) => {
-                let parsed = parse_env_blob(&raw_env);
-                tracing::info!("Loaded encrypted .env vault from {}", vault_path.display());
-                (NosihConfig::from_map(&parsed.entries), true)
-            }
-            Err(e) => {
-                tracing::warn!(
-                    "Found vault at {} but could not decrypt ({}); starting fresh",
-                    vault_path.display(),
-                    e
-                );
-                (NosihConfig::default(), false)
-            }
-        }
-    } else {
-        (NosihConfig::default(), false)
-    };
-
+    let (initial_cfg, preconfigured) = desktop::load_initial_config();
     let app_state = AppState::new(initial_cfg, preconfigured);
     let router = routes::build_router(app_state);
 
@@ -141,7 +148,7 @@ async fn run_serve(bind_arg: Option<String>, no_open: bool) -> Result<()> {
     println!();
     println!("============================================================");
     println!("  NOSIH — Open-Source Lineage & Governance Runtime");
-    println!("  Listening on : {}", url);
+    println!("  Headless API : {}", url);
     println!("  API Status   : {}/api/status", url);
     println!("  Press Ctrl+C to stop");
     println!("============================================================");
@@ -217,15 +224,17 @@ fn open_default_browser(url: &str) {
     }
 }
 
-async fn run_dev(bind_arg: Option<String>, no_open: bool) -> Result<()> {
+fn print_dev_toolchain_status() {
     println!("NOSIH Dev Mode — checking local toolchain...");
     let has_anvil = Command::new("anvil").arg("--version").output().is_ok();
     let has_forge = Command::new("forge").arg("--version").output().is_ok();
     println!(
         "  • Foundry Anvil: {} | Forge: {}",
-        if has_anvil { "detected" } else { "not installed (running in local event-ledger mode)" },
+        if has_anvil {
+            "detected"
+        } else {
+            "not installed (running in local event-ledger mode)"
+        },
         if has_forge { "detected" } else { "not installed" }
     );
-    println!("  • Starting Nosih server — paste your .env in the UI or click 'Load Local Demo Template'.");
-    run_serve(bind_arg, no_open).await
 }
