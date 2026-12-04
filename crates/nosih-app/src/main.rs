@@ -41,6 +41,15 @@ enum Commands {
         #[arg(long)]
         no_open: bool,
     },
+    /// Single-command local dev launcher (detects local Anvil/Foundry & starts Nosih)
+    Dev {
+        /// Bind address (default 127.0.0.1:7878)
+        #[arg(long)]
+        bind: Option<String>,
+        /// Do not automatically open the browser
+        #[arg(long)]
+        no_open: bool,
+    },
     /// Environment configuration utilities
     Env {
         #[command(subcommand)]
@@ -84,6 +93,7 @@ async fn main() -> Result<()> {
     match cli.command {
         None => run_serve(None, false).await,
         Some(Commands::Serve { bind, no_open }) => run_serve(bind, no_open).await,
+        Some(Commands::Dev { bind, no_open }) => run_dev(bind, no_open).await,
         Some(Commands::Env {
             action: EnvCommands::Check { file },
         }) => run_env_check(&file).await,
@@ -204,4 +214,18 @@ fn open_default_browser(url: &str) {
     {
         let _ = Command::new("cmd").args(["/C", "start", "", url]).spawn();
     }
+}
+
+
+async fn run_dev(bind_arg: Option<String>, no_open: bool) -> Result<()> {
+    println!("NOSIH Dev Mode — checking local toolchain...");
+    let has_anvil = Command::new("anvil").arg("--version").output().is_ok();
+    let has_forge = Command::new("forge").arg("--version").output().is_ok();
+    println!(
+        "  • Foundry Anvil: {} | Forge: {}",
+        if has_anvil { "detected" } else { "not installed (running in local event-ledger mode)" },
+        if has_forge { "detected" } else { "not installed" }
+    );
+    println!("  • Starting Nosih server — paste your .env in the UI or click 'Load Local Demo Template'.");
+    run_serve(bind_arg, no_open).await
 }

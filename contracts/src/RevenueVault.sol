@@ -220,17 +220,22 @@ contract RevenueVault is ReentrancyGuard {
         rec.disputeDeadline = uint64(block.timestamp) + DISPUTE_WINDOW;
         rec.attestationCid = attestationCid;
 
+        _emitRevenueRecorded(recordId);
+    }
+
+    function _emitRevenueRecorded(uint256 recordId) internal {
+        RevenueRecord storage rec = _records[recordId];
         emit RevenueRecorded(
             recordId,
-            childId,
-            parentId,
+            rec.childId,
+            rec.parentId,
             rec.agreementVersion,
             rec.bps,
-            amount,
+            rec.grossAmount,
             rec.parentShare,
             rec.childRemainder,
-            source,
-            attestationCid
+            rec.source,
+            rec.attestationCid
         );
     }
 }

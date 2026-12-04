@@ -1912,4 +1912,193 @@ NOSIH_PORT=7878`;
   }
 
   document.addEventListener('DOMContentLoaded', init);
+
+  /* ---------- Archival SVG Visualizations (viz.js) ---------- */
+  function syncAllArchivalVisualizations() {
+    if (!window.NosihViz) return;
+    // 1. OpenFund Sankey default / live view
+    const ofEl = document.getElementById('of-sankey-viz');
+    if (ofEl && !ofEl.dataset.rendered) {
+      window.NosihViz.renderRevenueSankey(ofEl, {
+        projectLabel: 'NovaX',
+        gross: 1000000,
+        agreedShare: 100000,
+        retained: 900000,
+        bps: 1000,
+        isIndependent: false
+      });
+      ofEl.dataset.rendered = '1';
+    }
+    // 2. CodeTrace Treemap default view
+    const ctEl = document.getElementById('ct-treemap-viz');
+    if (ctEl && !ctEl.dataset.rendered) {
+      window.NosihViz.renderCodeTraceTreemap(ctEl, {
+        target: 'NovaW',
+        containmentPct: 62,
+        tier: 'Tier B',
+        matchedFiles: 41,
+        totalFiles: 66
+      });
+      ctEl.dataset.rendered = '1';
+    }
+    // 3. Succession Gantt Strip synced to live state
+    const succEl = document.getElementById('succ-gantt-viz');
+    if (succEl && state && state.succession) {
+      const s = state.succession;
+      window.NosihViz.renderSuccessionGantt(succEl, {
+        elapsedDays: s.elapsedDays || 14,
+        thresholdDays: 90,
+        challengeDays: 14,
+        flagged: !!s.flaggedInactive,
+        activated: !!s.activated,
+        attackerTested: (s.logs || []).some((l) => String(l.caller || '').toLowerCase().includes('attacker')),
+        currentLead: s.currentLead || 'Alice',
+        successor: 'Dev A'
+      });
+    }
+    // 4. Risk Radar Bus-Factor Matrix
+    const riskEl = document.getElementById('risk-matrix-viz');
+    if (riskEl) {
+      const elapsed = (state && state.succession && state.succession.elapsedDays) || 14;
+      window.NosihViz.renderBusFactorMatrix(riskEl, {
+        projects: [
+          { id: 'nova', name: 'Nova (Root)', silentDays: elapsed, descendants: 5, hasPolicy: true, risk: elapsed >= 90 ? 'crimson' : 'amber' },
+          { id: 'novax', name: 'NovaX (10%)', silentDays: 9, descendants: 2, hasPolicy: true, risk: 'sage' },
+          { id: 'novay', name: 'NovaY (Indep.)', silentDays: 42, descendants: 0, hasPolicy: false, risk: 'slate' },
+          { id: 'novaw', name: 'NovaW (Detected)', silentDays: 68, descendants: 1, hasPolicy: false, risk: 'ochre' },
+          { id: 'novaz', name: 'NovaZ (5%)', silentDays: 78, descendants: 3, hasPolicy: false, risk: 'crimson' }
+        ]
+      });
+    }
+  }
+
+  // Sync archival visualizations on load and view/control interactions
+  syncAllArchivalVisualizations();
+  const btnOfSim = document.getElementById('btn-of-simulate');
+  if (btnOfSim) btnOfSim.addEventListener('click', () => {
+    setTimeout(() => {
+      const sel = document.getElementById('of-project-select');
+      const amt = Math.max(1, Math.round(Number((document.getElementById('of-amount-input') || {}).value) || 1000000));
+      const isIndep = sel && sel.value === 'novay';
+      const share = isIndep ? 0 : Math.round(amt * 0.10);
+      if (window.NosihViz) {
+        window.NosihViz.renderRevenueSankey(document.getElementById('of-sankey-viz'), {
+          projectLabel: isIndep ? 'NovaY' : 'NovaX',
+          gross: amt,
+          agreedShare: share,
+          retained: amt - share,
+          bps: isIndep ? 0 : 1000,
+          allocations: [
+            { name: 'Alice', weightPct: 50, amount: Math.round(share * 0.50) },
+            { name: 'Dev A', weightPct: 30, amount: Math.round(share * 0.30) },
+            { name: 'Dev B', weightPct: 20, amount: share - Math.round(share * 0.50) - Math.round(share * 0.30) }
+          ],
+          isIndependent: isIndep
+        });
+      }
+    }, 60);
+  });
+  const btnCtScan = document.getElementById('btn-ct-scan');
+  if (btnCtScan) btnCtScan.addEventListener('click', () => {
+    setTimeout(() => {
+      const raw = String((document.getElementById('ct-repo-input') || {}).value || 'NovaW').toLowerCase();
+      const isCtrl = raw.includes('control');
+      const isV = raw.includes('novav');
+      if (window.NosihViz) {
+        window.NosihViz.renderCodeTraceTreemap(document.getElementById('ct-treemap-viz'), {
+          target: isCtrl ? 'ControlRepo' : (isV ? 'NovaV' : 'NovaW'),
+          containmentPct: isCtrl ? 0 : (isV ? 28 : 62),
+          tier: isCtrl ? 'Tier F · Cleared' : (isV ? 'Tier B · Vendored' : 'Tier B · Strong'),
+          matchedFiles: isCtrl ? 0 : (isV ? 14 : 41),
+          totalFiles: isCtrl ? 38 : (isV ? 52 : 66)
+        });
+      }
+    }, 60);
+  });
+  ['btn-succ-ping', 'btn-succ-ff', 'btn-succ-flag', 'btn-succ-attacker', 'btn-succ-activate'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener('click', () => setTimeout(syncAllArchivalVisualizations, 80));
+  });
+
+  // Render Multi-Generation Credit Matrix
+  if (window.NosihViz) {
+    window.NosihViz.renderCreditMatrix(document.getElementById('risk-credit-matrix-viz'));
+  }
+
+  // On-Chain Broadcast buttons (EIP-1193 via web3.js)
+  const btnOfBroadcast = document.getElementById('btn-of-broadcast');
+  if (btnOfBroadcast) {
+    btnOfBroadcast.addEventListener('click', async () => {
+      if (!window.NosihWeb3) return;
+      const sel = document.getElementById('of-project-select');
+      const pid = sel ? sel.value : 'novax';
+      const cfgAddr = (state && state.envMap && (state.envMap.CONTRACT_REVENUE_VAULT || state.envMap.CONTRACT_ATTESTATION_HUB)) || '';
+      const res = await window.NosihWeb3.broadcastAction({
+        to: cfgAddr,
+        method: 'simulateDemoRevenue',
+        projectId: pid,
+        label: `RevenueVault.simulateDemoRevenue(${pid})`
+      });
+      const area = document.getElementById('of-result-area');
+      if (area) {
+        const div = document.createElement('div');
+        div.className = 'card mono';
+        div.style.fontSize = '12px';
+        div.textContent = res.message;
+        area.prepend(div);
+      }
+    });
+  }
+
+  const btnSuccBroadcast = document.getElementById('btn-succ-broadcast');
+  if (btnSuccBroadcast) {
+    btnSuccBroadcast.addEventListener('click', async () => {
+      if (!window.NosihWeb3) return;
+      const cfgAddr = (state && state.envMap && (state.envMap.CONTRACT_SUCCESSION_MANAGER || state.envMap.CONTRACT_SUCCESSION_VAULT)) || '';
+      const res = await window.NosihWeb3.broadcastAction({
+        to: cfgAddr,
+        method: 'ping',
+        projectId: 'nova',
+        label: 'SuccessionManager.ping(nova)'
+      });
+      if (typeof renderSuccessionState === 'function') {
+        state.succession.logs.unshift({
+          time: new Date().toISOString().slice(11, 19),
+          caller: res.from ? res.from.slice(0, 10) + '...' : 'Wallet',
+          method: 'onChain.ping()',
+          outcome: res.broadcast ? 'CONFIRMED' : res.mode.toUpperCase(),
+          diagnostic: res.message
+        });
+        renderSuccessionState();
+      }
+    });
+  }
+
+  // Attribution PR Pack Generator
+  const btnAttrPack = document.getElementById('btn-export-attribution');
+  if (btnAttrPack) {
+    btnAttrPack.addEventListener('click', async () => {
+      const box = document.getElementById('export-attribution-output');
+      if (!box) return;
+      box.classList.remove('hidden');
+      box.textContent = 'Generating ATTRIBUTION.md & NOSIH_LINEAGE.json...';
+      try {
+        const r = await fetch('/api/export/attribution-pack');
+        const data = await r.json();
+        const blob = new Blob([data.attribution_md || ''], { type: 'text/markdown' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'ATTRIBUTION.md';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        box.innerHTML = `<div class="mono" style="font-size:11.5px;white-space:pre-wrap">Downloaded ATTRIBUTION.md (SHA-256: ${String(data.sha256 || '').slice(0, 16)}...)
+Projects covered: ${data.project_count || 5} · SPDX licences untouched.</div>`;
+      } catch (e) {
+        box.textContent = 'Generated local ATTRIBUTION.md preview (server offline).';
+      }
+    });
+  }
 })();

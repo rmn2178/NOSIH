@@ -28,6 +28,7 @@ jobs:
             target: aarch64-apple-darwin
             asset_name: nosih-macos-arm64
             app_zip: Nosih-macos-arm64.app.zip
+            dmg_name: Nosih-macos-arm64.dmg
             is_macos: true
 
           - name: macos-x64
@@ -35,6 +36,7 @@ jobs:
             target: x86_64-apple-darwin
             asset_name: nosih-macos-x86_64
             app_zip: Nosih-macos-x86_64.app.zip
+            dmg_name: Nosih-macos-x86_64.dmg
             is_macos: true
 
           - name: linux-x64
@@ -66,7 +68,7 @@ jobs:
       - name: Build nosih release binary
         run: cargo build --release --bin nosih --target ${{ matrix.target }}
 
-      - name: Package macOS app bundle and tarball
+      - name: Package macOS (.dmg, .app.zip, .tar.gz)
         if: matrix.is_macos
         shell: bash
         run: |
@@ -77,26 +79,57 @@ jobs:
             --binary "target/${{ matrix.target }}/release/nosih" \
             --output-dir dist \
             --zip-name "${{ matrix.app_zip }}"
+          for attempt in 1 2 3; do
+            if hdiutil create -volname "Nosih" -srcfolder dist/Nosih.app -ov -format UDZO "dist/${{ matrix.dmg_name }}"; then
+              break
+            fi
+            echo "hdiutil retry ${attempt}..."
+            sleep 3
+          done
           rm -rf dist/Nosih.app
           tar -czf "dist/${{ matrix.asset_name }}.tar.gz" \
             -C "target/${{ matrix.target }}/release" nosih
           ls -lh dist/
 
-      - name: Package Linux tarball
+      - name: Package Linux (.deb, .tar.gz, standalone binary)
         if: runner.os == 'Linux'
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p dist
+          BIN_PATH="target/${{ matrix.target }}/release/nosih"
+          cp "${BIN_PATH}" "dist/${{ matrix.asset_name }}"
+          chmod +x "dist/${{ matrix.asset_name }}"
           tar -czf "dist/${{ matrix.asset_name }}.tar.gz" \
             -C "target/${{ matrix.target }}/release" nosih
+
+          DEB_ROOT="$(mktemp -d)"
+          mkdir -p "${DEB_ROOT}/DEBIAN" "${DEB_ROOT}/usr/local/bin"
+          cp "${BIN_PATH}" "${DEB_ROOT}/usr/local/bin/nosih"
+          chmod 0755 "${DEB_ROOT}/usr/local/bin/nosih"
+          cat > "${DEB_ROOT}/DEBIAN/control" << 'CTRL'
+          Package: nosih
+          Version: 0.1.0
+          Section: devel
+          Priority: optional
+          Architecture: amd64
+          Maintainer: Nosih Maintainers <maintainers@nosih.dev>
+          Description: Nosih - The Continuity Layer for Open-Source Software
+          CTRL
+          sed -i 's/^[[:space:]]*//' "${DEB_ROOT}/DEBIAN/control"
+          dpkg-deb --build "${DEB_ROOT}" "dist/${{ matrix.asset_name }}.deb"
+          rm -rf "${DEB_ROOT}"
           ls -lh dist/
 
-      - name: Package Windows zip
+      - name: Package Windows (.exe and .zip)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item `
+            -Path "target/${{ matrix.target }}/release/nosih.exe" `
+            -Destination "dist/${{ matrix.asset_name }}.exe" `
+            -Force
           Compress-Archive `
             -Path "target/${{ matrix.target }}/release/nosih.exe" `
             -DestinationPath "dist/${{ matrix.asset_name }}.zip" `

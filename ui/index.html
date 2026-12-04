@@ -452,6 +452,7 @@
             </div>
           </div>
 
+          <div id="ct-treemap-viz" class="stack-md"></div>
           <div id="ct-result-area" class="stack-md">
             <div class="card empty-state muted">
               Select a quick target (<code class="mono">NovaW</code>, <code class="mono">NovaV</code>, <code class="mono">ControlRepo</code>) or paste a repository URL and click <strong>Run CodeTrace Scan</strong>.
@@ -483,10 +484,12 @@
               </div>
               <div class="form-group of-btn-align">
                 <button type="button" id="btn-of-simulate" class="btn btn-primary">Simulate Waterfall</button>
+                <button type="button" id="btn-of-broadcast" class="btn btn-secondary">Broadcast On-Chain</button>
               </div>
             </div>
           </div>
 
+          <div id="of-sankey-viz" class="stack-md"></div>
           <div id="of-result-area" class="stack-md">
             <div class="card empty-state muted">
               Choose <strong>NovaX</strong> or <strong>NovaY</strong> and run the waterfall simulation to inspect contributor payouts or contract revert guards.
@@ -527,6 +530,8 @@
             </div>
           </div>
 
+          <div id="succ-gantt-viz" class="stack-md"></div>
+
           <div class="card">
             <div class="section-mini-head">
               <span>SuccessionVault Contract Actions</span>
@@ -538,6 +543,7 @@
               <button type="button" id="btn-succ-flag" class="btn btn-secondary">Flag Inactive</button>
               <button type="button" id="btn-succ-attacker" class="btn btn-danger-subtle">Test Attacker Claim (Reverts)</button>
               <button type="button" id="btn-succ-activate" class="btn btn-primary">Activate Successor (Dev A)</button>
+              <button type="button" id="btn-succ-broadcast" class="btn btn-secondary">Broadcast On-Chain (Wallet)</button>
             </div>
           </div>
 
@@ -575,6 +581,8 @@
               <p class="muted">Active lineage anomalies, right-of-reply windows, succession drift, and agreement compliance flags.</p>
             </div>
           </div>
+          <div id="risk-matrix-viz" class="stack-md"></div>
+          <div id="risk-credit-matrix-viz" class="stack-md"></div>
           <div class="card">
             <div class="table-scroll">
               <table class="ledger-table">
@@ -625,6 +633,14 @@
               <p class="muted">Drops the local derived cache and replays canonical on-chain events and IPFS metadata to prove zero lock-in.</p>
               <button type="button" id="btn-rebuild-cache" class="btn btn-danger-subtle">Wipe &amp; Rebuild Cache</button>
               <div id="rebuild-cache-output" class="verify-box hidden"></div>
+            </div>
+
+            <div class="card">
+              <div class="signin-card-tag mono">OSS ATTRIBUTION PR PACK</div>
+              <h3>Generate <code class="mono">ATTRIBUTION.md</code> &amp; <code class="mono">NOSIH_LINEAGE.json</code></h3>
+              <p class="muted">Creates ready-to-commit inherited credit files for downstream forks without modifying their SPDX open-source licence.</p>
+              <button type="button" id="btn-export-attribution" class="btn btn-secondary">Generate Attribution Pack</button>
+              <div id="export-attribution-output" class="verify-box hidden"></div>
             </div>
           </div>
         </section>
@@ -678,6 +694,8 @@
   </div>
 
   <script src="graph.js"></script>
+  <script src="viz.js"></script>
+  <script src="web3.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
