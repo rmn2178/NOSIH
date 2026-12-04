@@ -2,6 +2,9 @@ name: Release
 
 on:
   push:
+    branches:
+      - main
+      - master
     tags:
       - "v*"
   workflow_dispatch:
@@ -145,7 +148,7 @@ jobs:
           BIN_PATH="target/x86_64-unknown-linux-gnu/release/nosih"
           PKG_VERSION="0.1.0"
 
-          if [[ "${GITHUB_REF_TYPE:-}" == "tag" && "${GITHUB_REF_NAME:-}" == v* ]]; then
+          if [[ "${GITHUB_REF_TYPE:-}" == "tag" && "${GITHUB_REF_NAME:-}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+ ]]; then
             PKG_VERSION="${GITHUB_REF_NAME#v}"
           fi
 
@@ -156,7 +159,6 @@ jobs:
             -C "target/x86_64-unknown-linux-gnu/release" nosih
 
           DEB_ROOT="$(mktemp -d)"
-
           mkdir -p "${DEB_ROOT}/DEBIAN" "${DEB_ROOT}/usr/local/bin"
 
           cp "${BIN_PATH}" "${DEB_ROOT}/usr/local/bin/nosih"
@@ -174,9 +176,7 @@ jobs:
 
           sed -i 's/^[[:space:]]*//' "${DEB_ROOT}/DEBIAN/control"
 
-          dpkg-deb --build "${DEB_ROOT}" \
-            "dist/${ASSET_NAME}.deb"
-
+          dpkg-deb --build "${DEB_ROOT}" "dist/${ASSET_NAME}.deb"
           rm -rf "${DEB_ROOT}"
 
           ls -lh dist/
@@ -238,6 +238,12 @@ jobs:
   publish-release:
     name: Publish GitHub Release
     needs: [build-macos, build-linux, build-windows]
+    if: >-
+      always() && (
+        needs.build-macos.result == 'success' ||
+        needs.build-linux.result == 'success' ||
+        needs.build-windows.result == 'success'
+      )
     runs-on: ubuntu-latest
 
     permissions:
@@ -255,6 +261,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          ls -A . | grep -q . || { echo "No release artifacts built"; exit 1; }
           sha256sum * > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
