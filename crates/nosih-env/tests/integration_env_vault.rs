@@ -1,7 +1,7 @@
 //! Integration tests for `nosih-env` Paste-All `.env` parsing, secret masking,
 //! and ChaCha20-Poly1305 encrypted local vault round-trips.
 
-use nosih_env::config::NosihConfig;
+use nosih_env::config::{mask_secret, NosihConfig};
 use nosih_env::parser::parse_env_blob;
 use nosih_env::vault::{load_encrypted_vault, save_encrypted_vault};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -37,7 +37,7 @@ NOSIH_PRIVATE_KEY='0x11111111111111111111111111111111111111111111111111111111111
 #[test]
 fn masked_summary_never_exposes_raw_secrets() {
     let secret = "ghp_superSecretTokenValue9876543210";
-    let masked = NosihConfig::mask_secret(secret);
+    let masked = mask_secret(secret);
     assert!(!masked.contains("superSecretToken"));
 
     let raw = format!("GITHUB_TOKEN={secret}\nNOSIH_CHAIN_ID=11155111\n");
