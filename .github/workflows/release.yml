@@ -14,7 +14,7 @@ permissions:
 
 concurrency:
   group: nosih-release-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -22,7 +22,8 @@ env:
 jobs:
   build-macos:
     name: Build (macos-universal)
-    runs-on: macos-15
+    runs-on: macos-latest
+    timeout-minutes: 25
 
     steps:
       - name: Checkout repository
@@ -102,9 +103,9 @@ jobs:
           package_arch \
             "macos-x64" \
             "x86_64-apple-darwin" \
-            "nosih-macos-x86_64" \
-            "Nosih-macos-x86_64.app.zip" \
-            "Nosih-macos-x86_64.dmg" \
+            "nosih-macos-x64" \
+            "Nosih-macos-x64.app.zip" \
+            "Nosih-macos-x64.dmg" \
             "Nosih (Intel)"
 
           ls -lh dist/
@@ -119,6 +120,7 @@ jobs:
   build-linux:
     name: Build (linux-x64)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
 
     steps:
       - name: Checkout repository
@@ -159,10 +161,21 @@ jobs:
             -C "target/x86_64-unknown-linux-gnu/release" nosih
 
           DEB_ROOT="$(mktemp -d)"
-          mkdir -p "${DEB_ROOT}/DEBIAN" "${DEB_ROOT}/usr/local/bin"
+          mkdir -p "${DEB_ROOT}/DEBIAN" "${DEB_ROOT}/usr/local/bin" "${DEB_ROOT}/usr/share/applications"
 
           cp "${BIN_PATH}" "${DEB_ROOT}/usr/local/bin/nosih"
           chmod 0755 "${DEB_ROOT}/usr/local/bin/nosih"
+
+          cat > "${DEB_ROOT}/usr/share/applications/nosih.desktop" << 'DESKTOP'
+          [Desktop Entry]
+          Type=Application
+          Name=NOSIH
+          Comment=The Continuity Layer for Open-Source Software
+          Exec=/usr/local/bin/nosih
+          Terminal=false
+          Categories=Development;Utility;
+          DESKTOP
+          sed -i 's/^[[:space:]]*//' "${DEB_ROOT}/usr/share/applications/nosih.desktop"
 
           cat > "${DEB_ROOT}/DEBIAN/control" << CTRL
           Package: nosih
@@ -173,7 +186,6 @@ jobs:
           Maintainer: Nosih Maintainers <maintainers@nosih.dev>
           Description: Nosih - The Continuity Layer for Open-Source Software
           CTRL
-
           sed -i 's/^[[:space:]]*//' "${DEB_ROOT}/DEBIAN/control"
 
           dpkg-deb --build "${DEB_ROOT}" "dist/${ASSET_NAME}.deb"
@@ -191,6 +203,7 @@ jobs:
   build-windows:
     name: Build (windows-x64)
     runs-on: windows-latest
+    timeout-minutes: 20
 
     steps:
       - name: Checkout repository
@@ -238,14 +251,7 @@ jobs:
   publish-release:
     name: Publish GitHub Release (Latest)
     needs: [build-macos, build-linux, build-windows]
-    if: >-
-      always() && (
-        needs.build-macos.result == 'success' ||
-        needs.build-linux.result == 'success' ||
-        needs.build-windows.result == 'success'
-      )
     runs-on: ubuntu-latest
-
     permissions:
       contents: write
 
@@ -270,7 +276,6 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-
           if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
             echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
             echo "name=Nosih ${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
@@ -286,13 +291,13 @@ jobs:
           target_commitish: ${{ github.sha }}
           name: ${{ steps.release_meta.outputs.name }}
           body: |
-            ## NOSIH — Multi-Platform Release
+            ## NOSIH — Multi-Platform Native Release
 
             | Platform | Downloads |
             | --- | --- |
             | **Windows (x64)** | `nosih-windows-x86_64.exe`, `nosih-windows-x86_64.zip` |
             | **macOS (Apple Silicon)** | `Nosih-macos-arm64.dmg`, `Nosih-macos-arm64.app.zip`, `nosih-macos-arm64.tar.gz` |
-            | **macOS (Intel)** | `Nosih-macos-x86_64.dmg`, `Nosih-macos-x86_64.app.zip`, `nosih-macos-x86_64.tar.gz` |
+            | **macOS (Intel)** | `Nosih-macos-x64.dmg`, `Nosih-macos-x64.app.zip`, `nosih-macos-x64.tar.gz` |
             | **Linux (x64)** | `nosih-linux-x86_64.deb`, `nosih-linux-x86_64.tar.gz`, `nosih-linux-x86_64` |
             | **Verification** | `SHA256SUMS.txt` |
           draft: false
