@@ -1,4 +1,4 @@
-
+```yaml
 name: Release
 
 on:
@@ -13,6 +13,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: nosih-release-${{ github.ref }}
+  cancel-in-progress: false
+
 env:
   CARGO_TERM_COLOR: always
 
@@ -20,6 +24,7 @@ jobs:
   build:
     name: Build (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
+
     strategy:
       fail-fast: false
       matrix:
@@ -33,7 +38,7 @@ jobs:
             is_macos: true
 
           - name: macos-x64
-            os: macos-15
+            os: macos-15-intel
             target: x86_64-apple-darwin
             asset_name: nosih-macos-x86_64
             app_zip: Nosih-macos-x86_64.app.zip
@@ -74,24 +79,43 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+
           mkdir -p dist
+
           chmod +x ./scripts/build-macos-app.sh
+
           ./scripts/build-macos-app.sh \
             --binary "target/${{ matrix.target }}/release/nosih" \
             --output-dir dist \
             --zip-name "${{ matrix.app_zip }}"
 
+          DMG_CREATED=false
+
           for attempt in 1 2 3; do
-            if hdiutil create -volname "Nosih" -srcfolder dist/Nosih.app -ov -format UDZO "dist/${{ matrix.dmg_name }}"; then
+            if hdiutil create \
+              -volname "Nosih" \
+              -srcfolder dist/Nosih.app \
+              -ov \
+              -format UDZO \
+              "dist/${{ matrix.dmg_name }}"; then
+              DMG_CREATED=true
               break
             fi
+
             echo "hdiutil retry ${attempt}..."
             sleep 3
           done
 
+          if [ "$DMG_CREATED" != "true" ]; then
+            echo "Failed to create macOS DMG after 3 attempts"
+            exit 1
+          fi
+
           rm -rf dist/Nosih.app
+
           tar -czf "dist/${{ matrix.asset_name }}.tar.gz" \
             -C "target/${{ matrix.target }}/release" nosih
+
           ls -lh dist/
 
       - name: Package Linux (.deb, .tar.gz, standalone binary)
@@ -99,8 +123,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+
           mkdir -p dist
+
           BIN_PATH="target/${{ matrix.target }}/release/nosih"
+
           cp "${BIN_PATH}" "dist/${{ matrix.asset_name }}"
           chmod +x "dist/${{ matrix.asset_name }}"
 
@@ -108,7 +135,9 @@ jobs:
             -C "target/${{ matrix.target }}/release" nosih
 
           DEB_ROOT="$(mktemp -d)"
+
           mkdir -p "${DEB_ROOT}/DEBIAN" "${DEB_ROOT}/usr/local/bin"
+
           cp "${BIN_PATH}" "${DEB_ROOT}/usr/local/bin/nosih"
           chmod 0755 "${DEB_ROOT}/usr/local/bin/nosih"
 
@@ -123,8 +152,12 @@ jobs:
           CTRL
 
           sed -i 's/^[[:space:]]*//' "${DEB_ROOT}/DEBIAN/control"
-          dpkg-deb --build "${DEB_ROOT}" "dist/${{ matrix.asset_name }}.deb"
+
+          dpkg-deb --build "${DEB_ROOT}" \
+            "dist/${{ matrix.asset_name }}.deb"
+
           rm -rf "${DEB_ROOT}"
+
           ls -lh dist/
 
       - name: Package Windows (.exe and .zip)
@@ -155,8 +188,9 @@ jobs:
   publish-release:
     name: Publish GitHub Release
     needs: build
-    if: always()
+    if: needs.build.result == 'success'
     runs-on: ubuntu-latest
+
     permissions:
       contents: write
 
@@ -169,6 +203,7 @@ jobs:
 
       - name: Generate SHA256SUMS.txt
         working-directory: release-assets
+        shell: bash
         run: |
           set -euo pipefail
           sha256sum * > SHA256SUMS.txt
@@ -179,6 +214,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+
           if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
             echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
             echo "name=Nosih ${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
@@ -195,3 +231,4 @@ jobs:
           generate_release_notes: true
           make_latest: true
           files: release-assets/*
+```
