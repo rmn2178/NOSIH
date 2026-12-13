@@ -37,9 +37,15 @@ jobs:
       # Also checks that gradle-wrapper.jar is an official Gradle release.
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
-      # lintVitalRelease catches release-only fatal issues without needing a signing key.
-      - name: Unit tests, lint and debug build
-        run: ./gradlew :app:testDebugUnitTest :nosih-core:test :nosih-engine:testDebugUnitTest lintDebug :app:lintVitalRelease :app:assembleDebug --console=plain
+      # Run test, lint, and APK assembly sequentially so JVM memory is freed between phases on 7GB runners.
+      - name: Run unit tests
+        run: ./gradlew :nosih-core:test :app:testDebugUnitTest :nosih-engine:testDebugUnitTest --no-daemon --max-workers=2 --console=plain
+
+      - name: Run Android Lint (debug & release vital)
+        run: ./gradlew lintDebug :app:lintVitalRelease --no-daemon --max-workers=1 --console=plain
+
+      - name: Build debug APK
+        run: ./gradlew :app:assembleDebug --no-daemon --max-workers=2 --console=plain
 
       - name: Upload unit test report
         if: failure()
