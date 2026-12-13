@@ -20,7 +20,7 @@ type SqliteDestructor = Option<extern "C" fn(*mut c_void)>;
 
 fn sqlite_transient() -> SqliteDestructor {
     // SQLITE_TRANSIENT is ((sqlite3_destructor_type)-1) in sqlite3.h
-    unsafe { std::mem::transmute::<isize, SqliteDestructor>(-1) }
+    unsafe { std::mem::transmute::<*const c_void, SqliteDestructor>((-1isize) as *const c_void) }
 }
 
 #[link(name = "sqlite3")]

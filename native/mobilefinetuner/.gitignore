@@ -25,13 +25,16 @@ cmake_install.cmake
 *.dylib
 *.dll
 
-# Model weights and data (too large for GitHub)
-data/
+# Model weights and datasets at module root (never ignore C++ source packages under operator/finetune_ops/data/)
+/data/
+!/operator/finetune_ops/data/
+!/operator/finetune_ops/data/**
 gemma-3-270m/
 gemma-3-1b/
 **/pretrained/
 *.safetensors
 *.bin
+!/operator/finetune_ops/graph/testdata/gemma_forward_golden.bin
 *.pt
 *.pth
 *.ckpt

@@ -1,6 +1,10 @@
 # Text files are LF in the repository and in every checkout.
 * text=auto eol=lf
 
+# Shell scripts and Unix Gradle wrapper must always stay LF.
+gradlew text eol=lf
+*.sh text eol=lf
+
 # The Windows batch wrapper must stay CRLF.
 gradlew.bat text eol=crlf
 
@@ -20,7 +24,16 @@ gradlew.bat text eol=crlf
 *.woff binary
 *.woff2 binary
 *.jar binary
+*.aar binary
 *.apk binary
+*.so binary
+*.xz binary
+*.gz binary
+*.tar binary
+*.zip binary
+*.bin binary
+*.pb binary
+*.onnx binary
 *.keystore binary
 *.jks binary
 

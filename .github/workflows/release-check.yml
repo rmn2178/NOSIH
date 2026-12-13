@@ -36,7 +36,8 @@ jobs:
 
       - name: Verify APK signature
         run: |
-          tools="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)"
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          tools="$(ls -d "$SDK_ROOT"/build-tools/* | sort -V | tail -n 1)"
           echo "BUILD_TOOLS=$tools" >> "$GITHUB_ENV"
           "$tools/apksigner" verify --print-certs NOSIH.apk > certs.txt 2>&1
           cat certs.txt
