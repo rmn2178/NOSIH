@@ -1,0 +1,52 @@
+# NOSIH — Master Architecture, Heterogeneous Compute & Night Training Plan (`v2.0.0-nosih`)
+
+**Product Name:** NOSIH (*The Personal Intelligence That Grows With You*, `applicationId = com.nosih.ai`)  
+**Competition:** iQOO Builders Cup (Flagship Target: **iQOO 16 `SM8975`, Snapdragon 8 Elite Extreme Gen 6**)  
+**Project Concept & 17-Section Traceability Map:** [docs/NOSIH_PROJECT_CONCEPT.md](docs/NOSIH_PROJECT_CONCEPT.md)  
+**Monorepo Architecture:** 4-Module Gradle Android/Kotlin/C++17 (`:app`, `:nosih-core`, `:nosih-engine`, `:mft-sdk`) + **Rust-First Native Workspace (`rust/`)** + **100%-Coverage Per-File Catalog (`docs/file-catalog/INDEX.md`)**
+
+## 1. Strategic Architecture: Unified Four-Module + Rust-First Synthesis
+
+| Subsystem | Module / Directory | Complete Scope Preserved & Wired in NOSIH |
+| --- | --- | --- |
+| **Android Personal Intelligence App & Heterogeneous Orchestrator** | `:app` (`com.nosih.*`), `bench/`, `docs/` | Jetpack Compose chat & 6-tab `NosihDashboardScreen`, `NosihComputeOptimizationCard`, `AdaptiveComputeOrchestrator`, `NpuAcceleratorBackend`, `GpuKvCacheOptimizer`, `AdpfThermalPerformanceBridge`, `10`-SoC `nosih_soc_profiles.json` (led by **iQOO 16 `SM8975`**), `ChatDbSchema` v10 (`31` tables + WAL/MMap), AES-256-GCM encrypted PKG, `LocalMultiModelOrchestrator` (8 specialized local roles), `LocalOnDeviceModelClient` (`cache_prompt` SHA-256 prefix pinning + KV quant), `NightEvolutionEngine` (8 tasks + 8 adaptive controls + `LearningHistorySummary`), `PersonalizedStyleComparisonEngine` (Demo #10), `BuildersCupDemoOrchestrator` (10-step live showcase), `SensorIntelligenceEngine` (7 domains), `AndroidIntegrationBoundary` (Level 1 APK vs Level 2 iQOO OEM), `CameraDocumentIntelligenceEngine`, `PrivacyGuardian` (3 operating modes, `FULLY_OFFLINE` default). |
+| **Pure-Kotlin Cross-App Agent Core** | `:nosih-core` (`com.nosih.core.*`) | Prefix-cache anchored `AgentLoop`, `ContextLimits.MOBILE_MOE_16K`, `HistoryPruner`, `ContextCompressor.forMobileMoe16k()`, `ToolDispatcher`, `ConfirmationGate`, `IrreversibleDetector`, `49` app playbooks, route replay, triggers, and OpenTelemetry trace schemas. |
+| **Android Execution Engine & Sandbox** | `:nosih-engine` (`com.nosih.engine.*`) | Adaptive `2→10 FPS` hidden `VirtualDisplay`, headless WebView CDP browser, Linux PRoot sandbox (`rootfs.tar.xz`, `libproot.so`), thread-capped offline Sherpa-ONNX ASR (`sherpa-onnx-2.0.3-static.aar`), AI phone calls (`NosihInCallService`), MiniApps, MCP server/client, connectors, and `NosihAgentBridge`. |
+| **Native C++17 SIMD Inference & Night LoRA SDK** | `:mft-sdk` (`com.nosih.mft.*`) + `native/mobilefinetuner/` | All `38` operator C++17 sources + `nosih_finetuner_jni.cpp` (**20/20 JNI exports** matched to `NosihFineTuner.java`), L1 cache-blocked NEON/AVX2 GEMM (`12.12×–18.52×` LoRA step speedup), `nativeProbeNativeCpuFeatures`, `nativePinCurrentThreadToBigCores`, `nativeRunSimdGemmMicrobench`, `PowerMonitor` throttling, and bit-exact `NSL1` checkpoint reload. |
+| **Rust-First Native Audit, Soak & DocGen Workspace** | `rust/crates/` | Zero-dependency Rust 2021 native workspace replacing slow Python runners: `nosih-audit` (18 codebase & NPI concept gates), `nosih-e2e` (SQLite/KG/RRF/wiring), `nosih-iqoo16-bench` (6-gate iQOO 16 `SM8975` & concept verifier + continuous multi-hour soak + scorer), `nosih-docgen` (generates 100%-coverage `docs/file-catalog/INDEX.md`), `nosih-tools`, and `nosih-common`. |
+| **Companions, Plugins, Eval & Notices** | `companions/`, `plugins/`, `eval/`, `licenses/` | Go 1.23 MCP WebSocket relay, Python CLI/Desk UI (`112` tests), Feishu connector (`56` tests), installable plugin SDK (`14` tests), `143` JSON eval tasks (`eval/`, `144` files), and preserved Apache-2.0/MIT/GPL/LGPL notices (`THIRD_PARTY_NOTICES.md`, `licenses/`). |
+
+## 2. Mapping the 17-Section NPI Architecture & Core Builders Cup Pillars
+
+See [docs/NOSIH_PROJECT_CONCEPT.md](docs/NOSIH_PROJECT_CONCEPT.md) for the complete 17-section traceability matrix and 10-step live demonstration script (*"ONE PHONE. ONE AI. YOUR ENTIRE DIGITAL LIFE."*):
+
+| Core Technology / Concept Pillar | Implementing Modules | Live Runtime Wiring & Verification |
+| --- | --- | --- |
+| **1. Flagship On-Device MoE & 8 Specialized Local Models** (Sections 5, 10) | `LocalMultiModelOrchestrator`, `LocalOnDeviceModelClient`, `ModelRegistryManager` (`SpecializedModelRole`), `NosihFineTuner.java`, `nosih_finetuner_jni.cpp` | Coordinates all 8 local roles (`MAIN_LLM`, `VISION_VLM`, `OCR_ENGINE`, `SPEECH_TO_TEXT`, `TEXT_TO_SPEECH`, `EMBEDDING`, `CLASSIFIER`, `LORA_ADAPTER`). Targets `LFM2.5-8B-A1B` (`Q4_K_M` `5.16 GB`, 1.5B active MoE) with `q8_0` KV (`102 MiB` @ 16k), SHA-256 `cache_prompt` reuse, and in-process C++17 `NSL1` LoRA reload. |
+| **2. Universal Smartphone Interaction & 7 Sensor Domains** (Section 3) | `SensorIntelligenceEngine` (`SensorKind`), `CameraDocumentIntelligenceEngine`, `CameraWorkflowBridge`, `PhotosTool`, `FileTools`, `ControlsTool` | Governs all 7 sensor domains (`MICROPHONE`, `CAMERA`, `LOCATION` strict opt-in `false` + visible active indicator; `ACCELEROMETER`, `GYROSCOPE`, `AMBIENT_LIGHT`, `BATTERY_THERMAL`), camera selfie & document OCR deadline extraction, and natural-language photo/file/DND control. |
+| **3. Personal Memory Engine & Encrypted PKG** (Sections 2, 10) | `SqliteMemoryStore`, `LocalEmbedder`, `SqliteKnowledgeGraphStore`, `HybridMemoryRetriever`, `ChatDb` (WAL+MMap, `v10`) | Zero-alloc `CharSequence` FNV-1a hashing + 4-way unrolled 128-d cosine vectors, encrypted `kg_nodes.summary` (`enc:` AES-256-GCM), weighted `kg_edges`, 2-hop BFS, primitive-array RRF ($k=60$) with *"why was this memory used?"* provenance. |
+| **4. 6-State Persistent Cross-App Agents & Workflows** (Sections 4, 8) | `TaskCheckpointStore` (`PersistentTaskState`), `NosihTaskCoordinator`, `NosihTaskService`, `NosihTaskRecoveryWorker`, `MultiStepTaskEngine` | Enforces canonical 6-state machine (`PENDING`, `RUNNING`, `WAITING_FOR_PERMISSION`, `PAUSED`, `COMPLETED`, `FAILED`) with encrypted checkpoints, WorkManager reboot recovery, and built-in Message Intelligence, Autonomous Research, and Project Commitment Tracker workflows. |
+| **5. Night Intelligence (8 Tasks + 8 Controls + Learning History) & Real C++17 LoRA** (Sections 6, 7) | `NightEvolutionEngine`, `NightSchedulePolicy`, `NightLoraTrainer`, `NightDatasetBuilder`, `EvolutionEvaluator`, `NightEvolutionWorker` | 8 adaptive scheduling controls (`CHARGE_ONLY`/`CHARGE_AND_IDLE`, overnight window, Wi-Fi-only retrieval, energy/temp/storage caps, pause toggle), 8 Night Intelligence tasks (including Task 8 eligible task continuation), `-100`-masked C++17 LoRA (`q/k/v/o_proj`), holdout/rollback guard (`valLossAfter <= valLossBefore * 1.05`), and transparent `LearningHistorySummary`. |
+| **6. Heterogeneous NPU+GPU+CPU & ADPF Thermal Pacing** (Sections 10, 13) | `AdaptiveComputeOrchestrator`, `NpuAcceleratorBackend`, `GpuKvCacheOptimizer`, `AdpfThermalPerformanceBridge`, `NosihComputeOptimizationCard` | Auto-calibrates via `nosih_soc_profiles.json` (`10` SoCs led by **iQOO 16 `SM8975`** at `1,180 / 62 tok/s`), disaggregates Hexagon HTP prefill from Adreno 850 / Oryon big-core decode, and sustains multi-hour Bypass Charging soaks via ADPF `PerformanceHintManager`. |
+| **7. Conversational Companion & Dual-Adapter Personalization Proof** (Sections 9, 14) | `VoiceAccessibilityBridge`, `SherpaOnnxBackend`, `PersonalizedStyleComparisonEngine`, `BuildersCupDemoOrchestrator` | 9+ Indian & global languages (`en-IN`, `ta-IN`, `hi-IN`, `te-IN`, `kn-IN`, `ko-KR`, `zh-CN`, `ja-JP`, `es-ES`), thread-capped offline Sherpa-ONNX ASR, and Demo #10 proving measurable divergence from identical frozen base weights (`persona_a_concise.nsl1` vs `persona_b_tanglish.nsl1`). |
+| **8. Strict 3-Mode Privacy Guardian & Honest Level 1 / Level 2 OEM Boundary** (Sections 11, 12) | `PrivacyGuardian` (`NosihOperatingMode`), `AndroidIntegrationBoundary` (`IntegrationTier`), `EncryptedStorageCodec`, `RiskGuard`, `FullWipe` | 3 strict modes (`FULLY_OFFLINE` default, `LOCAL_PLUS_INTERNET`, `EXTERNAL_API_AUTHORIZED`), 8 security controls, UPI/banking hard-locks, Hard Wipe + `VACUUM`, and transparent runtime boundary separating `LEVEL_1_NOSIH_APK` (6 public API mechanisms) from `LEVEL_2_IQOO_OEM` (3 future OEM capabilities). |
+
+## 3. Adaptive Compute Orchestrator Matrix (Calibrated for iQOO 16 `SM8975` & Fleet)
+
+| Compute Tier | Trigger Conditions | Accelerator Priority | LoRA Rank | Max Steps | PowerMonitor & ADPF Policy |
+| --- | --- | --- | --- | --- | --- |
+| **`TURBO_NIGHT`** | Charging / Bypass Charging + Battery ≥ 30% (or Demo ≥ 20%), Temp < `40.5°C` (`SM8975`) / `< 39.0°C` (fleet), Free RAM ≥ 900 MB | `Hexagon HTP v81+ (HTP0:0,HTP0:1)` → `Adreno 850 Matrix (Vulkan 1.4/OpenCL 3.0)` → `Oryon Big-Core (--cpu-mask 0xFC)` | 8 | 24 | ADPF `16 ms` target (`SM8975`), check every 2 steps, temp limit `40.5°C` |
+| **`BALANCED_NIGHT`** | Charging / Demo, Free RAM ≥ 900 MB, Temp `39.0°C–42.9°C` or Moderate thermal state | `Vulkan/OpenCL GPU` → `ARMv8.2+ DotProd/I8MM` | 4 | 12 | Check every 1 step, temp limit `38.5°C`, freq `1.2 → 0.4 Hz` |
+| **`ECO_CONSOLIDATION`** | On battery or Free RAM < 900 MB (below thermal cutoff) | `CPU-Mid/Little (NEON)` | Disabled | 0 | KG consolidation, Ebbinghaus decay, and FTS4 optimize only |
+| **`THERMAL_GUARD`** | Temp ≥ `43.5°C` (`SM8975`) / `43.0°C` (fleet), Thermal ≥ `SEVERE`, Power Save Mode, or Battery < 20% | `Suspended` | Disabled | 0 | Defers cycle cleanly and logs `DEFERRED_THERMAL_OR_BATTERY` |
+
+## 4. Verification Summary & Host Build
+
+- **Full Project Concept & Demo Map:** See [docs/NOSIH_PROJECT_CONCEPT.md](docs/NOSIH_PROJECT_CONCEPT.md).
+- **Full Verification Log:** See `TEST_REPORT.md` and `docs/file-catalog/INDEX.md`.
+- **Rust Native Workspace:** `RUSTFLAGS="-D warnings" cargo test --manifest-path rust/Cargo.toml --workspace --offline` (`nosih-audit`, `nosih-e2e`, `nosih-iqoo16-bench`, `nosih-docgen`, `nosih-tools`, `nosih-common`).
+- **Companion, Plugin & Tooling Suites:** `182` companion/plugin tests across `plugins/` (`14`), `companions/mika/` (`112`), and `companions/mika-feishu/` (`56`), plus `bench/` and `tools/` unit suites — `0` failures, `0` errors.
+- **Android Studio Build Command (JDK 17, Android SDK 37, NDK `26.1.10909125`, CMake `3.22.1`):**
+  ```bash
+  ./gradlew :app:testDebugUnitTest :nosih-core:test :nosih-engine:testDebugUnitTest :mft-sdk:assembleDebug :app:assembleDebug
+  ```

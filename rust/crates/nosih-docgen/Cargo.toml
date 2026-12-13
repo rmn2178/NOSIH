@@ -1,0 +1,16 @@
+[package]
+name = "nosih-docgen"
+version = "1.0.0"
+edition = "2021"
+description = "Zero-dependency multi-threaded static analyzer and Markdown catalog generator for the NOSIH monorepo."
+license = "Apache-2.0"
+
+[lib]
+name = "nosih_docgen"
+path = "src/lib.rs"
+
+[[bin]]
+name = "nosih-docgen"
+path = "src/main.rs"
+
+[dependencies]

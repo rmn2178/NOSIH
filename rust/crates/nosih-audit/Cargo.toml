@@ -1,0 +1,16 @@
+[package]
+name = "nosih-audit"
+version = "0.1.0"
+edition = "2021"
+description = "High-speed multi-threaded Rust implementation of all 18 NOSIH Deep 4-Module Codebase Audit Gates"
+
+[lib]
+name = "nosih_audit"
+path = "src/lib.rs"
+
+[[bin]]
+name = "nosih-audit"
+path = "src/main.rs"
+
+[dependencies]
+nosih-common = { path = "../nosih-common" }

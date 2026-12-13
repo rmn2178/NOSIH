@@ -1,0 +1,16 @@
+[workspace]
+members = [
+    "crates/nosih-common",
+    "crates/nosih-audit",
+    "crates/nosih-e2e",
+    "crates/nosih-iqoo16-bench",
+    "crates/nosih-docgen",
+    "crates/nosih-tools",
+]
+resolver = "2"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = false
