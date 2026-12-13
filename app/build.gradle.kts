@@ -89,6 +89,13 @@ android {
         compose = true
         buildConfig = true
     }
+
+    lint {
+        lintConfig = file("lint.xml")
+        disable += setOf("ThreadConstraint", "ProduceStateDoesNotAssignValue")
+        checkReleaseBuilds = true
+        abortOnError = true
+    }
 }
 
 dependencies {

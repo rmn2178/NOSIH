@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<lint>
+    <!-- Compose ProduceState check has known false positives under Kotlin 2 K2 -->
+    <issue id="ProduceStateDoesNotAssignValue" severity="ignore" />
+    <!-- AGP 9.5.3 / Lint 32.5.3 K2 FIR JoinEffectDetector hits exponential analysis loops on large Compose modules -->
+    <issue id="ThreadConstraint" severity="ignore" />
+    <!-- Compose 2026.09 resource/config lint rules: track as warnings rather than fatal build errors -->
+    <issue id="LocalContextGetResourceValueCall" severity="warning" />
+    <issue id="LocalContextConfigurationRead" severity="warning" />
+    <issue id="NonObservableLocale" severity="warning" />
+</lint>

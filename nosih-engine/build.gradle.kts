@@ -55,6 +55,7 @@ android {
     lint {
         baseline = file("lint-baseline.xml")
         lintConfig = file("lint.xml")
+        disable += setOf("ThreadConstraint", "ProduceStateDoesNotAssignValue")
     }
 }
 

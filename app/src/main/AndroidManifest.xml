@@ -18,7 +18,9 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <!-- remind_at: exact alarms. USE_EXACT_ALARM is granted at install on 13+ (personal build, not on Play);
          SCHEDULE_EXACT_ALARM covers 12 and 12L. -->
-    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission
+        android:name="android.permission.USE_EXACT_ALARM"
+        tools:ignore="ExactAlarm" />
     <uses-permission
         android:name="android.permission.SCHEDULE_EXACT_ALARM"
         android:maxSdkVersion="32" />

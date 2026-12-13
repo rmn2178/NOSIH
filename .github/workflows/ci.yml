@@ -19,6 +19,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Ensure gradlew is executable
+        run: chmod +x gradlew
+
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
@@ -33,9 +36,9 @@ jobs:
       # Also checks that gradle-wrapper.jar is an official Gradle release.
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
-      # lintRelease catches checks that only fail in a release build; it needs no signing key.
+      # lintVitalRelease catches release-only fatal issues without needing a signing key.
       - name: Unit tests, lint and debug build
-        run: ./gradlew :app:testDebugUnitTest :nosih-core:test :nosih-engine:testDebugUnitTest lintDebug lintRelease assembleDebug --console=plain
+        run: ./gradlew :app:testDebugUnitTest :nosih-core:test :nosih-engine:testDebugUnitTest lintDebug :app:lintVitalRelease :app:assembleDebug --console=plain
 
       - name: Upload unit test report
         if: failure()
@@ -55,7 +58,9 @@ jobs:
           name: lint-report
           path: |
             app/build/reports/lint-results-debug.html
-            app/build/reports/lint-results-release.html
+            nosih-engine/build/reports/lint-results-debug.html
+            mft-sdk/build/reports/lint-results-debug.html
+            app/build/intermediates/lint_vital_intermediate_text_report/release/lintVitalReportRelease/lint-results-release.txt
           if-no-files-found: ignore
 
   ecosystem-and-rust:

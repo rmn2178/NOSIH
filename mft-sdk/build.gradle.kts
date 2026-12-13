@@ -59,6 +59,10 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    lint {
+        disable += setOf("ThreadConstraint")
+    }
+
     publishing {
         singleVariant("release") {
             withSourcesJar()

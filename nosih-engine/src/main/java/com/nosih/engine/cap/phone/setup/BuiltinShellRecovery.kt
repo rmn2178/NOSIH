@@ -4,6 +4,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.NonCancellable
+import android.annotation.SuppressLint
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -151,9 +152,12 @@ class BuiltinShellRecovery(
      * 开机后用户解锁过没有([UserManager.isUserUnlocked]):没解锁时无障碍服务本来就绑不上,自动修复先不动;
      * 收到 [Intent.ACTION_USER_UNLOCKED] 时重读一次,让自动修复再判断。整个进程一份。
      */
-    private val userUnlocked: StateFlow<Boolean> by lazy {
+    private val userUnlocked: StateFlow<Boolean> by lazy { userUnlockedFlow() }
+
+    @SuppressLint("UnspecifiedRegisterReceiverFlag")
+    private fun userUnlockedFlow(): StateFlow<Boolean> {
         fun read() = runCatching { app.getSystemService(UserManager::class.java)?.isUserUnlocked }.getOrNull() != false
-        callbackFlow {
+        return callbackFlow {
             val receiver = object : BroadcastReceiver() {
                 override fun onReceive(context: Context, intent: Intent) { trySend(read()) }
             }

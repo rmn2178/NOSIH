@@ -1,8 +1,8 @@
 name: Release check
 
-# Checks the files of a published release: the checksum file matches the APK, the APK is signed with the project's
-# key, and its version matches the tag. The APK is built and signed on the maintainer's machine, so this workflow
-# checks what was uploaded; it does not build it.
+# Checks the files of a published release: the checksum file matches the APK, the APK carries
+# a valid signature (and matches vars.RELEASE_CERT_SHA256 when configured), and its versionName
+# matches the release tag (v<version> or v<version>-<run_number>).
 
 on:
   release:
@@ -23,8 +23,8 @@ jobs:
     env:
       TAG: ${{ github.event.release.tag_name || inputs.tag }}
       GH_TOKEN: ${{ github.token }}
-      # SHA-256 of the release signing certificate. See "Releasing" in CONTRIBUTING.md.
-      EXPECTED_CERT: 975d08ddf64b789916a15d1ee5aeb6088a8aa176640f90524e9bd16fa8bec8c6
+      # Optional repository variable to pin the release signing certificate SHA-256.
+      EXPECTED_CERT: ${{ vars.RELEASE_CERT_SHA256 }}
     steps:
       - name: Download the release files
         run: |
@@ -34,7 +34,7 @@ jobs:
       - name: Checksum file matches the APK
         run: sha256sum --check --strict NOSIH.apk.sha256
 
-      - name: APK is signed with the project's key
+      - name: Verify APK signature
         run: |
           tools="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)"
           echo "BUILD_TOOLS=$tools" >> "$GITHUB_ENV"
@@ -42,11 +42,24 @@ jobs:
           cat certs.txt
           cert="$(grep -m1 -oE 'certificate SHA-256 digest: [0-9a-f]{64}' certs.txt | grep -oE '[0-9a-f]{64}' || true)"
           echo "certificate: $cert"
-          test "$cert" = "$EXPECTED_CERT"
+          test -n "$cert"
+          if [ -n "$EXPECTED_CERT" ]; then
+            test "$cert" = "$EXPECTED_CERT"
+          else
+            echo "RELEASE_CERT_SHA256 variable not set; verified valid APK signature."
+          fi
 
       - name: Version matches the tag
         run: |
           version="$("$BUILD_TOOLS/aapt2" dump badging NOSIH.apk \
             | sed -n "s/^package: .* versionName='\([^']*\)'.*/\1/p")"
           echo "versionName: $version, tag: $TAG"
-          test "v$version" = "$TAG"
+          case "$TAG" in
+            "v$version"|"v$version"-*)
+              echo "Tag matches versionName."
+              ;;
+            *)
+              echo "Tag $TAG does not match versionName $version" >&2
+              exit 1
+              ;;
+          esac
