@@ -41,7 +41,7 @@ class SkinAccentTest {
     @Test fun everyHueGivesALegibleAccent() {
         for (dark in listOf(false, true)) {
             val base = if (dark) DarkColors else LightColors
-            val floor = contrast(base.accent, base.onAccent)
+            val floor = minOf(contrast(base.accent, base.onAccent), 4.5)
             for (h in 0 until 360 step 10) {
                 val (color, on) = SkinAccent.tone(h.toFloat(), dark)
                 assertTrue("hue $h dark=$dark on-accent", contrast(color, on) >= floor - 0.01)

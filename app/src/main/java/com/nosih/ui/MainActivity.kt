@@ -434,8 +434,9 @@ private fun AppRoot(
     val fast by settings.fastMode.collectAsState(SettingsStore.DEFAULT_FAST_MODE)
     val effort by settings.reasoningEffort.collectAsState(ReasoningEffort.MEDIUM)
     val authMode by settings.authMode.collectAsState(null)
+    val localOnly by com.nosih.NosihRuntime.localOnlyMode.collectAsState()
     // The chosen provider's presets and, with its key, the models its own endpoint lists.
-    val modelChoices by produceState(ModelChoices(), authMode, accountVersion) {
+    val modelChoices by produceState(ModelChoices(), authMode, accountVersion, localOnly) {
         val mode = authMode ?: return@produceState
         val base = ModelChoices(
             presets = ModelProviders.presets(mode), defaultModel = ModelProviders.defaultModel(mode),
@@ -443,6 +444,7 @@ private fun AppRoot(
             autoSupported = mode != com.nosih.app.AuthMode.COMPATIBLE,
         )
         value = base
+        if (localOnly) return@produceState
         // The plan sign-in lists the account's own models.
         val key = if (mode == com.nosih.app.AuthMode.CHATGPT) {
             val plan = com.nosih.auth.SettingsPlanStore(settings).load() ?: return@produceState
@@ -648,7 +650,7 @@ private fun AppRoot(
         }
 
         @Composable
-        fun drawer(modifier: Modifier) = DrawerContent(
+        fun drawer(modifier: Modifier, animationsActive: Boolean = true) = DrawerContent(
             conversations = conversations,
             current = current,
             accountLine = account.summary,
@@ -675,6 +677,7 @@ private fun AppRoot(
                 screen = Screen.NOSIH
                 scope.launch { drawerState.close() }
             },
+            animationsActive = animationsActive,
         )
 
         @Composable
@@ -809,7 +812,7 @@ private fun AppRoot(
                             drawerContainerColor = c.surface,
                             windowInsets = WindowInsets(0, 0, 0, 0),
                         ) {
-                            drawer(Modifier.fillMaxWidth())
+                            drawer(Modifier.fillMaxWidth(), animationsActive = drawerState.isOpen)
                         }
                     },
                     content = content,

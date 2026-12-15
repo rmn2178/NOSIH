@@ -42,8 +42,8 @@ class AboutScreenTest {
     @get:Rule val compose = createComposeRule()
 
     private val r020 = ReleaseInfo(
-        "0.2.0", "Mika 0.2.0", "### 新增\n- 附件面板", "2026-11-05",
-        "https://github.com/wangzan101/Mika/releases/tag/v0.2.0", "https://github.com/x/mika-0.2.0.apk",
+        "0.2.0", "NOSIH 0.2.0", "### 新增\n- 附件面板", "2026-11-05",
+        "https://github.com/rmn2178/nosih/releases/tag/v0.2.0", "https://github.com/x/mika-0.2.0.apk",
     )
 
     private class Calls {
@@ -62,7 +62,7 @@ class AboutScreenTest {
                 AboutScreen(
                     versionName = "0.1.0", build = "abc1234", beta = true, update = update, issueUrl = "issue://prefilled",
                     onCheck = { calls.checks++ }, onOpenUrl = { calls.urls += it },
-                    onSaveQr = { calls.saves++; true }, onOpenLicense = { calls.licenses++ }, onBack = {},
+                    onOpenLicense = { calls.licenses++ }, onBack = {},
                     diagnostics = { sampleDiagnostics },
                 )
             }
@@ -83,7 +83,7 @@ class AboutScreenTest {
         compose.onNodeWithText("版本 0.1.0").assertIsDisplayed()
         compose.onNodeWithText("Beta").assertIsDisplayed()
         compose.onNodeWithText("· 构建 abc1234").assertIsDisplayed()
-        for (t in listOf("检查更新", "更新记录", "联系作者", "在 X 上关注", "反馈问题", "开源仓库", "使用说明", AboutCopy.DATA_NOTE, AboutCopy.AUTHOR)) {
+        for (t in listOf("检查更新", "更新记录", "反馈问题", "开源仓库", "使用说明", AboutCopy.DATA_NOTE, AboutCopy.AUTHOR)) {
             scrollTo(t)
             compose.onNodeWithText(t).assertIsDisplayed()
         }
@@ -94,11 +94,11 @@ class AboutScreenTest {
     @Test
     fun externalRowsOpenLinks() {
         val calls = about()
-        for (t in listOf("在 X 上关注", "开源仓库", "使用说明")) {
+        for (t in listOf("开源仓库", "使用说明")) {
             scrollTo(t)
             compose.onNodeWithText(t).performClick()
         }
-        assertEquals(listOf(MikaLinks.X, MikaLinks.REPO, MikaLinks.README), calls.urls)
+        assertEquals(listOf(MikaLinks.REPO, MikaLinks.README), calls.urls)
     }
 
     @Test
@@ -140,19 +140,6 @@ class AboutScreenTest {
         assertEquals(sampleDiagnostics, clip)
     }
 
-    /** 联系作者面板:作者微信码、提示和保存按钮都在,点保存走一次回调。 */
-    @Test
-    fun groupRowOpensGroupSheet() {
-        val calls = about()
-        scrollTo("联系作者")
-        compose.onNodeWithText("联系作者").performClick()
-        compose.awaitOne(AboutCopy.GROUP_SHEET_SUB).assertIsDisplayed()
-        compose.onNodeWithTag("wechat-qr").assertExists()
-        compose.onNodeWithText(AboutCopy.GROUP_HINT).assertExists()
-        compose.onNodeWithText(AboutCopy.SAVE_QR).performClick()
-        compose.waitForIdle()
-        assertEquals(1, calls.saves)
-    }
 
     @Test
     fun checkRowStartsCheckWhenNoUpdate() {

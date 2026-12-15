@@ -18,6 +18,7 @@
 #endif
 #include <cstring>
 #include <cmath>
+#include <limits>
 #include <random>
 #include <algorithm>
 #include <numeric>
@@ -35,7 +36,24 @@ namespace {
      */
     int64_t compute_numel(const std::vector<int64_t>& shape) {
         if (shape.empty()) return 0;
-        return std::accumulate(shape.begin(), shape.end(), 1LL, std::multiplies<int64_t>());
+        bool has_zero = false;
+        for (int64_t dim : shape) {
+            if (dim < 0) {
+                throw TensorError("Shape dimensions must be non-negative");
+            }
+            if (dim == 0) {
+                has_zero = true;
+            }
+        }
+        if (has_zero) return 0;
+        int64_t total = 1;
+        for (int64_t dim : shape) {
+            if (total > std::numeric_limits<int64_t>::max() / dim) {
+                throw TensorError("Tensor element count overflow in compute_numel");
+            }
+            total *= dim;
+        }
+        return total;
     }
 
     /**
@@ -45,6 +63,24 @@ namespace {
      */
     size_t dtype_size(DType dtype) {
         return DTypeUtils::size_of(dtype);
+    }
+
+    size_t compute_nbytes(int64_t numel, DType dtype) {
+        if (numel < 0) {
+            throw TensorError("Tensor element count must be non-negative");
+        }
+        if (numel == 0) {
+            return 0;
+        }
+        const size_t elem_size = dtype_size(dtype);
+        if (elem_size == 0) {
+            throw TensorError("Unsupported tensor dtype with zero element size");
+        }
+        const uint64_t u_numel = static_cast<uint64_t>(numel);
+        if (u_numel > std::numeric_limits<size_t>::max() / elem_size) {
+            throw TensorError("Tensor byte size overflow");
+        }
+        return static_cast<size_t>(u_numel) * elem_size;
     }
 
     void validate_shape(const std::vector<int64_t>& shape) {
@@ -107,7 +143,7 @@ Tensor::Tensor(const std::vector<int64_t>& shape, void* external_data, DType dty
     
     // Use external memory directly without allocation
     int64_t n = compute_numel(shape);
-    data_size_ = n * dtype_size(dtype);
+    data_size_ = compute_nbytes(n, dtype);
     data_ = external_data;
     
     // Do not call allocate_memory()
@@ -190,13 +226,14 @@ int64_t Tensor::numel() const {
 }
 
 void Tensor::allocate_memory() {
-    if (numel() == 0) {
+    const int64_t n = numel();
+    if (n == 0) {
         data_ = nullptr;
         data_size_ = 0;
         return;
     }
 
-    data_size_ = numel() * dtype_size(dtype_);
+    data_size_ = compute_nbytes(n, dtype_);
 
     // Memory allocation strategy:
     // 1. Arena mode: partitioned memory manager (recommended)
@@ -280,20 +317,36 @@ TensorPtr Tensor::reshape(const std::vector<int64_t>& new_shape) const {
 
     auto result = std::make_shared<Tensor>(new_shape, data_, dtype_, device_);
 
-    if (requires_grad_) {
+    bool track_grad = requires_grad_;
+    #ifdef USE_NEW_AUTOGRAD_ENGINE
+    track_grad = track_grad && (autograd::Engine::instance().is_enabled() ||
+                                autograd::Engine::instance().is_capturing());
+    #endif
+    if (track_grad) {
         result->set_requires_grad(true);
 
         #ifdef USE_NEW_AUTOGRAD_ENGINE
         auto backward_fn = std::make_shared<ReshapeBackward>(shape_);
         autograd::Engine::instance().register_node(result, {shared_from_this_or_clone()}, backward_fn);
-        #endif
-        // Keep the legacy callback and its non-leaf classification unchanged.
-        // [Translated comment removed - see documentation]
+        if (autograd::Engine::instance().is_enabled()) {
+            // Keep the legacy callback and its non-leaf classification unchanged.
+            auto original_shape = shape_;
+            result->set_grad_fn([original_shape](const TensorPtr& grad_output) -> std::vector<TensorPtr> {
+                auto grad_input = grad_output->reshape(original_shape);
+                return {grad_input};
+            });
+        }
+        #else
         auto original_shape = shape_;
-        result->set_grad_fn([original_shape](const TensorPtr& grad_output) -> std::vector<TensorPtr> {
+        auto input_ptr = shared_from_this_or_clone();
+        result->set_grad_fn([original_shape, input_ptr](const TensorPtr& grad_output) -> std::vector<TensorPtr> {
             auto grad_input = grad_output->reshape(original_shape);
+            if (input_ptr->requires_grad()) {
+                accumulate_gradient(input_ptr, grad_input);
+            }
             return {grad_input};
         });
+        #endif
     }
 
     return result;
@@ -348,15 +401,33 @@ TensorPtr Tensor::transpose(int dim0, int dim1) const {
         detail::copy_permuted(src_data, dst_data, new_shape, source_strides, numel(), elem_size);
     }
 
-    if (requires_grad_) {
+    bool track_grad = requires_grad_;
+    #ifdef USE_NEW_AUTOGRAD_ENGINE
+    track_grad = track_grad && (autograd::Engine::instance().is_enabled() ||
+                                autograd::Engine::instance().is_capturing());
+    #endif
+    if (track_grad) {
         result->set_requires_grad(true);
-        
-                // [Translated]
-        result->set_grad_fn([dim0, dim1](const TensorPtr& grad_output) -> std::vector<TensorPtr> {
-            // [Translated comment removed - see documentation]
+
+        #ifdef USE_NEW_AUTOGRAD_ENGINE
+        auto backward_fn = std::make_shared<TransposeBackward>(dim0, dim1);
+        autograd::Engine::instance().register_node(result, {shared_from_this_or_clone()}, backward_fn);
+        if (autograd::Engine::instance().is_enabled()) {
+            result->set_grad_fn([dim0, dim1](const TensorPtr& grad_output) -> std::vector<TensorPtr> {
+                auto grad_input = grad_output->transpose(dim0, dim1);
+                return {grad_input};
+            });
+        }
+        #else
+        auto input_ptr = shared_from_this_or_clone();
+        result->set_grad_fn([dim0, dim1, input_ptr](const TensorPtr& grad_output) -> std::vector<TensorPtr> {
             auto grad_input = grad_output->transpose(dim0, dim1);
+            if (input_ptr->requires_grad()) {
+                accumulate_gradient(input_ptr, grad_input);
+            }
             return {grad_input};
         });
+        #endif
     }
 
     return result;
@@ -460,7 +531,12 @@ TensorPtr Tensor::slice(int dim, int64_t start, int64_t end, int64_t step) const
     
     copy_slice(0, 0);
     
-    if (requires_grad_) {
+    bool track_grad = requires_grad_;
+    #ifdef USE_NEW_AUTOGRAD_ENGINE
+    track_grad = track_grad && (autograd::Engine::instance().is_enabled() ||
+                                autograd::Engine::instance().is_capturing());
+    #endif
+    if (track_grad) {
         result->set_requires_grad(true);
         auto input_ptr = shared_from_this_or_clone();
         #ifdef USE_NEW_AUTOGRAD_ENGINE
@@ -596,8 +672,7 @@ void Tensor::backward(const TensorPtr& gradient) {
 }
 
 void Tensor::zero_grad() {
-    if (grad_) {
-
+    if (grad_ && grad_->data_size_ > 0 && grad_->data_ptr() != nullptr) {
         std::memset(grad_->data_ptr(), 0, grad_->data_size_);
     }
 }
@@ -657,7 +732,7 @@ TensorPtr zeros(const std::vector<int64_t>& shape, DType dtype, Device device) {
 
     const int64_t n = tensor->numel();
     if (n > 0 && tensor->data_ptr() != nullptr) {
-        std::memset(tensor->data_ptr(), 0, static_cast<size_t>(n) * dtype_size(dtype));
+        std::memset(tensor->data_ptr(), 0, compute_nbytes(n, dtype));
     }
 
     return tensor;

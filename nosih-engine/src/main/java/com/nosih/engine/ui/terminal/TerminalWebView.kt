@@ -11,6 +11,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
@@ -25,6 +26,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import java.io.ByteArrayInputStream
 import java.util.concurrent.Executors
 
 private const val TERMINAL_URL = "https://appassets.androidplatform.net/assets/terminal/index.html"
@@ -54,12 +56,14 @@ internal fun createTerminalWebView(context: Context, session: TerminalSession): 
     val assetLoader = WebViewAssetLoader.Builder()
         .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(context))
         .build()
+    var bridgeRef: TerminalBridge? = null
     val view = WebView(context).apply {
         layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = false
         settings.allowFileAccess = false
         settings.allowContentAccess = false
+        settings.blockNetworkLoads = true
         settings.javaScriptCanOpenWindowsAutomatically = false
         settings.setSupportMultipleWindows(false)
         settings.setSupportZoom(false)
@@ -68,17 +72,31 @@ internal fun createTerminalWebView(context: Context, session: TerminalSession): 
         settings.mediaPlaybackRequiresUserGesture = true
         settings.textZoom = 100
         settings.loadsImagesAutomatically = false
-        setBackgroundColor(android.graphics.Color.rgb(16, 18, 16))
+        setBackgroundColor(android.graphics.Color.rgb(8, 9, 12))
         isVerticalScrollBarEnabled = false
         isHorizontalScrollBarEnabled = false
         overScrollMode = View.OVER_SCROLL_NEVER
         isFocusable = true
         isFocusableInTouchMode = true
         webViewClient = object : WebViewClient() {
-            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
-                assetLoader.shouldInterceptRequest(request.url)
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse =
+                assetLoader.shouldInterceptRequest(request.url) ?: WebResourceResponse(
+                    "text/plain",
+                    "utf-8",
+                    403,
+                    "Forbidden",
+                    emptyMap(),
+                    ByteArrayInputStream(ByteArray(0)),
+                )
 
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = true
+
+            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                bridgeRef?.close()
+                (view.parent as? ViewGroup)?.removeView(view)
+                runCatching { view.destroy() }
+                return true
+            }
         }
         setOnTouchListener { v, event ->
             if (event.actionMasked == MotionEvent.ACTION_DOWN) {
@@ -88,7 +106,7 @@ internal fun createTerminalWebView(context: Context, session: TerminalSession): 
             false
         }
     }
-    val bridge = TerminalBridge(context, view, session)
+    val bridge = TerminalBridge(context, view, session).also { bridgeRef = it }
     view.addJavascriptInterface(bridge, "Bridge")
     view.loadUrl(TERMINAL_URL)
     return TerminalWebViewHandle(view, bridge)

@@ -12,6 +12,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import okhttp3.Call
 import okhttp3.Callback
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
@@ -310,9 +311,16 @@ class TelegramApi(
         if (info.fileSize != null && info.fileSize > maxBytes) {
             throw IOException("Telegram file exceeds max size (${info.fileSize} bytes)")
         }
-        val cleanPath = path.trimStart('/')
+        val segments = validateFilePathSegments(path)
+        val base = baseUrl.trimEnd('/').toHttpUrlOrNull()
+            ?: throw IOException("Invalid Telegram base URL")
+        val fileUrl = base.newBuilder()
+            .addPathSegment("file")
+            .addPathSegment("bot$botToken")
+            .apply { segments.forEach(::addPathSegment) }
+            .build()
         val request = Request.Builder()
-            .url("${baseUrl.trimEnd('/')}/file/bot$botToken/$cleanPath")
+            .url(fileUrl)
             .get()
             .build()
         return executeBytesCall(http.newCall(request), maxBytes)
@@ -368,24 +376,35 @@ class TelegramApi(
             }
 
             override fun onResponse(call: Call, response: Response) {
-                response.use { res ->
-                    val raw = res.body?.string().orEmpty()
-                    if (!res.isSuccessful) {
-                        val parsed = runCatching {
-                            json.decodeFromString(
-                                TelegramEnvelope.serializer(kotlinx.serialization.json.JsonElement.serializer()),
-                                raw,
-                            )
-                        }.getOrNull()
-                        val err = if (parsed?.errorCode != null && !parsed.description.isNullOrBlank()) {
-                            TelegramApiException(parsed.errorCode, parsed.description, parsed.parameters?.retryAfter)
-                        } else {
-                            TelegramHttpException(res.code)
+                try {
+                    response.use { res ->
+                        val raw = res.body?.let { body ->
+                            val source = body.source()
+                            if (source.request(MAX_API_RESPONSE_BYTES + 1)) {
+                                throw IOException("Telegram API response exceeds limit")
+                            }
+                            val charset = body.contentType()?.charset(Charsets.UTF_8) ?: Charsets.UTF_8
+                            source.readString(charset)
+                        }.orEmpty()
+                        if (!res.isSuccessful) {
+                            val parsed = runCatching {
+                                json.decodeFromString(
+                                    TelegramEnvelope.serializer(kotlinx.serialization.json.JsonElement.serializer()),
+                                    raw,
+                                )
+                            }.getOrNull()
+                            val err = if (parsed?.errorCode != null && !parsed.description.isNullOrBlank()) {
+                                TelegramApiException(parsed.errorCode, parsed.description, parsed.parameters?.retryAfter)
+                            } else {
+                                TelegramHttpException(res.code)
+                            }
+                            if (cont.isActive) cont.resumeWithException(err)
+                            return
                         }
-                        if (cont.isActive) cont.resumeWithException(err)
-                        return
+                        if (cont.isActive) cont.resume(raw)
                     }
-                    if (cont.isActive) cont.resume(raw)
+                } catch (t: Throwable) {
+                    if (cont.isActive) cont.resumeWithException(t)
                 }
             }
         })
@@ -399,35 +418,39 @@ class TelegramApi(
             }
 
             override fun onResponse(call: Call, response: Response) {
-                response.use { res ->
-                    if (!res.isSuccessful) {
-                        if (cont.isActive) cont.resumeWithException(TelegramHttpException(res.code))
-                        return
-                    }
-                    val len = res.body?.contentLength() ?: -1L
-                    if (len > maxBytes) {
-                        if (cont.isActive) cont.resumeWithException(IOException("Telegram file exceeds max size ($len bytes)"))
-                        return
-                    }
-                    val stream = res.body?.byteStream()
-                    if (stream == null) {
-                        if (cont.isActive) cont.resume(ByteArray(0))
-                        return
-                    }
-                    val out = java.io.ByteArrayOutputStream()
-                    val buf = ByteArray(8192)
-                    var total = 0L
-                    while (true) {
-                        val read = stream.read(buf)
-                        if (read < 0) break
-                        total += read
-                        if (total > maxBytes) {
-                            if (cont.isActive) cont.resumeWithException(IOException("Telegram file exceeds max size"))
+                try {
+                    response.use { res ->
+                        if (!res.isSuccessful) {
+                            if (cont.isActive) cont.resumeWithException(TelegramHttpException(res.code))
                             return
                         }
-                        out.write(buf, 0, read)
+                        val len = res.body?.contentLength() ?: -1L
+                        if (len > maxBytes) {
+                            if (cont.isActive) cont.resumeWithException(IOException("Telegram file exceeds max size ($len bytes)"))
+                            return
+                        }
+                        val stream = res.body?.byteStream()
+                        if (stream == null) {
+                            if (cont.isActive) cont.resume(ByteArray(0))
+                            return
+                        }
+                        val out = java.io.ByteArrayOutputStream()
+                        val buf = ByteArray(8192)
+                        var total = 0L
+                        while (true) {
+                            val read = stream.read(buf)
+                            if (read < 0) break
+                            total += read
+                            if (total > maxBytes) {
+                                if (cont.isActive) cont.resumeWithException(IOException("Telegram file exceeds max size"))
+                                return
+                            }
+                            out.write(buf, 0, read)
+                        }
+                        if (cont.isActive) cont.resume(out.toByteArray())
                     }
-                    if (cont.isActive) cont.resume(out.toByteArray())
+                } catch (t: Throwable) {
+                    if (cont.isActive) cont.resumeWithException(t)
                 }
             }
         })
@@ -437,6 +460,21 @@ class TelegramApi(
         const val MAX_MESSAGE_CHARS = 4096
         const val MAX_CAPTION_CHARS = 1024
         const val MAX_DOWNLOAD_BYTES = 20L * 1024 * 1024
+        const val MAX_API_RESPONSE_BYTES = 4L shl 20
+
+        internal fun validateFilePathSegments(filePath: String): List<String> {
+            if (filePath.isEmpty() || filePath.startsWith("/") || filePath.startsWith("\\")) {
+                throw IOException("Invalid Telegram file path")
+            }
+            if (filePath.any { it == '?' || it == '#' || it == '@' || it == '\\' || it.code < 0x20 }) {
+                throw IOException("Invalid Telegram file path")
+            }
+            val segments = filePath.split('/')
+            if (segments.isEmpty() || segments.any { it.isEmpty() || it == "." || it == ".." }) {
+                throw IOException("Invalid Telegram file path")
+            }
+            return segments
+        }
         const val DEFAULT_POLL_TIMEOUT_SEC = 30
         /** Telegram getUpdates 默认和最大分页大小。 */
         const val MAX_UPDATE_PAGE_SIZE = 100

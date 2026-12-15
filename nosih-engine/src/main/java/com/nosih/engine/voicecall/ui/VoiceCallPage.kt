@@ -529,11 +529,12 @@ private fun FailedCard(text: String, onRetry: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(text, Modifier.weight(1f), style = MikaType.Body, color = c.bad)
+        val onBad = if (c.isDark) Color(0xFF1C0508) else Color.White
         Box(
             Modifier.clip(MikaShapes.Button).background(c.bad).clickable(onClick = onRetry)
                 .padding(horizontal = 16.dp, vertical = 8.dp).testTag("voicecall-retry"),
         ) {
-            Text(stringResource(R.string.voicecall_retry), style = MikaType.Label, color = Color.White)
+            Text(stringResource(R.string.voicecall_retry), style = MikaType.Label, color = onBad)
         }
     }
 }
@@ -577,14 +578,15 @@ private fun CallDock(
                 on = typing && active, enabled = active, tag = "voicecall-keyboard",
             ) { typing = !typing }
             Spacer(Modifier.weight(1f))
+            val onBad = if (c.isDark) Color(0xFF1C0508) else Color.White
             Row(
                 Modifier.height(48.dp).clip(CircleShape).background(c.bad)
                     .clickable(onClickLabel = stringResource(R.string.voicecall_hangup), onClick = onHangup)
                     .padding(horizontal = 20.dp).testTag("voicecall-hangup"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(MikaIcons.HangUp, stringResource(R.string.voicecall_hangup), Modifier.size(22.dp), tint = Color.White)
-                Text(clock, Modifier.padding(start = 6.dp).testTag("voicecall-clock"), style = MikaType.BodyStrong, color = Color.White)
+                Icon(MikaIcons.HangUp, stringResource(R.string.voicecall_hangup), Modifier.size(22.dp), tint = onBad)
+                Text(clock, Modifier.padding(start = 6.dp).testTag("voicecall-clock"), style = MikaType.BodyStrong, color = onBad)
             }
             Spacer(Modifier.weight(1f))
             Spacer(Modifier.size(48.dp + MikaSpace.S8))

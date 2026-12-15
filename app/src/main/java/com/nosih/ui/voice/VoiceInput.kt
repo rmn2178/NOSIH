@@ -164,17 +164,19 @@ fun rememberVoiceInput(
             pending[0] = null
             // A permission dialog or settings read can outlive its input or its dock session.
             if (!latestCanStart()) return@launch
-            if (recognizer.engine == VoiceEngine.Dialog) {
-                try {
-                    latestExternalUi(true)
-                    // The system dialog decides by itself when the speaker has finished, as it did before.
-                    dialog.launch(dialogIntent(language))
-                } catch (e: RuntimeException) {
-                    latestExternalUi(false)
-                    recognizer.fail(VoiceError.UNAVAILABLE)
+            when (recognizer.engine) {
+                VoiceEngine.OfflineUnavailable -> recognizer.fail(VoiceError.OFFLINE_PACK_REQUIRED)
+                VoiceEngine.Dialog -> {
+                    try {
+                        latestExternalUi(true)
+                        // The system dialog decides by itself when the speaker has finished, as it did before.
+                        dialog.launch(dialogIntent(language))
+                    } catch (e: RuntimeException) {
+                        latestExternalUi(false)
+                        recognizer.fail(VoiceError.UNAVAILABLE)
+                    }
                 }
-            } else {
-                recognizer.start(language, wait, pause)
+                else -> recognizer.start(language, wait, pause)
             }
         }
     }
@@ -186,9 +188,11 @@ fun rememberVoiceInput(
         }
     }
     val begin = {
+        val currentEngine = recognizer.engine
         val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-        // The system dialog records in its own app; only the in-app recognizer needs our microphone permission.
-        if (granted || recognizer.engine == VoiceEngine.Dialog) {
+        if (currentEngine == VoiceEngine.OfflineUnavailable) {
+            recognizer.fail(VoiceError.OFFLINE_PACK_REQUIRED)
+        } else if (granted || currentEngine == VoiceEngine.Dialog) {
             listen()
         } else {
             latestExternalUi(true)

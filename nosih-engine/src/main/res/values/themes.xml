@@ -4,5 +4,5 @@
     <style name="Theme.NosihEngine" parent="@android:style/Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/mika_bg</item>
     </style>
-    <color name="mika_bg">#F7F7F8</color>
+    <color name="mika_bg">#F4F6FA</color>
 </resources>

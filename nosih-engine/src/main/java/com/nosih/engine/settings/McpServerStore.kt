@@ -23,6 +23,7 @@ import com.nosih.core.cap.mcp.McpConnection
 import com.nosih.core.cap.mcp.McpTrust
 import com.nosih.core.net.LocalHosts
 import com.nosih.core.net.NetProxy
+import com.nosih.core.net.PublicAddressPolicy
 import com.nosih.core.model.oauth.LoopbackCallback
 import com.nosih.core.run.ResourceScope
 import com.nosih.core.workspace.AtomicFiles
@@ -527,7 +528,9 @@ class McpServerStore(
             if (config.auth == "oauth") {
                 var tokens = oauthTokens(config.id) ?: throw McpOAuthException("oauth_login_required")
                 if (!tokens.isFresh()) {
-                    tokens = oauth.refresh(tokens)
+                    val allowLoopback = config.allowLocalHttp &&
+                        config.url.toHttpUrlOrNull()?.let { PublicAddressPolicy.isLoopbackHost(it.host) } == true
+                    tokens = oauth.refresh(tokens, allowLoopback = allowLoopback)
                     setOAuthTokens(config.id, tokens)
                 }
                 put("Authorization", "Bearer ${tokens.accessToken}")

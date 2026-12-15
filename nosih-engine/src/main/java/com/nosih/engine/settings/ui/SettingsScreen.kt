@@ -300,6 +300,7 @@ fun SettingsScreen(
         if (onOpenMemory != null) add(SettingsRequirement.Memory)
         if (onOpenModelRoute != null) add(SettingsRequirement.ModelSubPages)
         if (status.sdkInt >= 36) add(SettingsRequirement.LiveTaskUpdates)
+        if (isExternalScheduleReceiverAvailable(context)) add(SettingsRequirement.ExternalSchedule)
     }
     val openSearchResult: (SettingsDestination) -> Unit = { d ->
         // 每次跳转先丢掉上一次没用掉的定位请求,只有页内条目才发新的

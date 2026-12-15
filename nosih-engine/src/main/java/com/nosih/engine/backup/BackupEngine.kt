@@ -119,7 +119,7 @@ class BackupEngine(
      * Paths are relative to [filesDir]; `*` matches one directory name. Replace-on-import also leaves these alone.
      */
     private val excludedDirs = listOf(
-        "sandbox", "library-attachments", "voice-models", "call-recordings", "runs/*/screens",
+        "sandbox", "library-attachments", "voice-models", "call-recordings", "runs/*/screens", "plugins",
     )
 
     private fun excluded(dir: File): Boolean {
@@ -130,9 +130,16 @@ class BackupEngine(
         }
     }
 
+    private fun entersExcludedDir(parts: List<String>): Boolean = excludedDirs.any { pattern ->
+        val want = pattern.split('/')
+        parts.size >= want.size && want.zip(parts).all { (w, p) -> w == "*" || w == p }
+    }
+
     companion object {
-        /** Largest backup the import will read into memory. */
+        /** Largest backup payload the import will read into memory (excluding manifest.json). */
         const val MAX_BACKUP_BYTES: Long = 128L * 1024 * 1024
+        /** Separate ceiling for manifest.json so payload budget matches export. */
+        const val MAX_MANIFEST_BYTES: Long = 4L * 1024 * 1024
         private const val MANIFEST_PATH = "manifest.json"
         private const val PROVIDER_KEYS_PATH = "settings/provider-keys.json"
         internal const val PROVIDER_KEYS_ALIAS = "mika-provider-keys"
@@ -362,24 +369,28 @@ class BackupEngine(
                     val bytes = byPath[info.path]
                         ?: throw BackupException("Backup is missing ${info.path}")
                     val target = targets.getValue(info.path)
-                    val out: ByteArray = when {
-                        info.path.removePrefix("files/") == PROVIDER_KEYS_PATH -> {
-                            val alias = info.alias ?: PROVIDER_KEYS_ALIAS
-                            encryptProviderKeys(bytes, alias)
+                    val rel = info.path.removePrefix("files/")
+                    val localAlias = if (info.path.startsWith("files/")) {
+                        when {
+                            ProjectEnvStore.isEnvironmentFile(rel) -> ProjectEnvStore.KEY_ALIAS
+                            else -> ENCRYPTED_FILES[rel]
                         }
-                        // Prefs files go before the generic encrypted branch: their entries carry
-                        // no single alias (each decrypted key has its own, in manifest.decryptedPrefs).
+                    } else null
+                    val out: ByteArray = when {
+                        info.path.startsWith("files/") && rel == PROVIDER_KEYS_PATH -> {
+                            encryptProviderKeys(bytes, PROVIDER_KEYS_ALIAS)
+                        }
                         info.path.startsWith("shared_prefs/") -> {
                             val fileName = info.path.removePrefix("shared_prefs/")
-                            val aliases = manifest.decryptedPrefs[fileName].orEmpty()
-                            if (aliases.isEmpty()) bytes
-                            else BackupPrefs.transformForImport(bytes, fileName, aliases, cipherFor)
+                            if (fileName in BackupPrefs.encryptedKeys) {
+                                BackupPrefs.transformForImport(bytes, fileName, cipherFor)
+                            } else {
+                                bytes
+                            }
                         }
-                        info.encrypted -> {
-                            val alias = info.alias
-                                ?: throw BackupException("Backup entry ${info.path} has no KeyStore alias")
+                        localAlias != null -> {
                             try {
-                                cipherFor(alias).encrypt(bytes)
+                                cipherFor(localAlias).encrypt(bytes)
                             } catch (e: Exception) {
                                 throw BackupException("Could not encrypt ${info.path}: ${e.message}")
                             }
@@ -437,16 +448,20 @@ class BackupEngine(
             info.path.startsWith("shared_prefs/") -> BackupPrefs.wouldOverwrite(
                 target,
                 incoming,
-                manifest.decryptedPrefs[info.path.removePrefix("shared_prefs/")].orEmpty().keys,
+                info.path.removePrefix("shared_prefs/"),
             )
             else -> runCatching {
                 val local = target.readBytes()
-                when {
-                    info.path.removePrefix("files/") == PROVIDER_KEYS_PATH -> decryptProviderKeys(local).first
-                    info.encrypted -> {
-                        val alias = info.alias ?: return@runCatching null
-                        cipherFor(alias).decrypt(local)
+                val rel = info.path.removePrefix("files/")
+                val localAlias = if (info.path.startsWith("files/")) {
+                    when {
+                        ProjectEnvStore.isEnvironmentFile(rel) -> ProjectEnvStore.KEY_ALIAS
+                        else -> ENCRYPTED_FILES[rel]
                     }
+                } else null
+                when {
+                    info.path.startsWith("files/") && rel == PROVIDER_KEYS_PATH -> decryptProviderKeys(local).first
+                    localAlias != null -> cipherFor(localAlias).decrypt(local)
                     else -> local
                 }
             }.getOrNull()?.contentEquals(incoming) != true
@@ -476,6 +491,12 @@ class BackupEngine(
         val canonicalTarget = target.canonicalFile
         if (!canonicalTarget.path.startsWith(canonicalRoot.path + File.separator)) {
             throw BackupException("Backup entry escapes its directory: $zipPath")
+        }
+        if (zipPath.startsWith("files/")) {
+            val parts = canonicalTarget.relativeTo(canonicalRoot).invariantSeparatorsPath.split('/')
+            if (parts.firstOrNull() == "plugins" || entersExcludedDir(parts)) {
+                throw BackupException("Backup entry targets a protected directory: $zipPath")
+            }
         }
         return canonicalTarget
     }
@@ -538,13 +559,33 @@ class BackupEngine(
                 while (true) {
                     val entry = zip.nextEntry ?: break
                     val name = entry.name
-                    if (name.isBlank() || name.contains("..") || name.contains('\\') || name.startsWith("/") || name.endsWith("/")) {
+                    val parts = name.split('/')
+                    if (name.isBlank() || name.contains('\\') || name.startsWith("/") || name.endsWith("/") ||
+                        parts.any { it.isEmpty() || it == "." || it == ".." }
+                    ) {
                         throw BackupException("Backup has an unsafe entry name: $name")
                     }
-                    val bytes = ByteArrayOutputStream().also { out -> zip.copyTo(out) }.toByteArray()
-                    total += bytes.size
-                    if (total > MAX_BACKUP_BYTES) throw BackupTooLargeException(MAX_BACKUP_BYTES, name)
-                    if (name == MANIFEST_PATH) manifestBytes = bytes else payloads += name to bytes
+                    val isManifest = name == MANIFEST_PATH
+                    if (isManifest && manifestBytes != null) {
+                        throw BackupException("Backup contains duplicate manifest.json")
+                    }
+                    val out = ByteArrayOutputStream()
+                    val buf = ByteArray(64 * 1024)
+                    var entryBytes = 0L
+                    while (true) {
+                        val n = zip.read(buf)
+                        if (n < 0) break
+                        if (isManifest) {
+                            entryBytes += n
+                            if (entryBytes > MAX_MANIFEST_BYTES) throw BackupTooLargeException(MAX_MANIFEST_BYTES, name)
+                        } else {
+                            total += n
+                            if (total > MAX_BACKUP_BYTES) throw BackupTooLargeException(MAX_BACKUP_BYTES, name)
+                        }
+                        out.write(buf, 0, n)
+                    }
+                    val bytes = out.toByteArray()
+                    if (isManifest) manifestBytes = bytes else payloads += name to bytes
                     zip.closeEntry()
                 }
             }

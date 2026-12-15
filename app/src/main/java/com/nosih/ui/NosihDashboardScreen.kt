@@ -41,6 +41,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -89,7 +91,11 @@ import com.nosih.voice.VoiceAccessibilityBridge
 import com.nosih.app.AppGraph
 import com.nosih.chat.ChatDb
 import com.nosih.ui.theme.MonoStyle
+import com.nosih.ui.theme.NosihNeuralHalo
+import com.nosih.ui.theme.NosihNeuralPulseDot
 import com.nosih.ui.theme.PuIcons
+import com.nosih.ui.theme.nosihMetallicBorderBrush
+import com.nosih.ui.theme.nosihMetallicCard
 import com.nosih.ui.theme.pu
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -380,7 +386,7 @@ fun NosihDashboardScreen(
 
     Box(modifier.fillMaxSize().background(c.bg)) {
     Column(Modifier.fillMaxSize()) {
-        // Header bar
+        // Obsidian Neural Hero Header bar
         Row(
             Modifier
                 .fillMaxWidth()
@@ -390,45 +396,64 @@ fun NosihDashboardScreen(
             Box(
                 Modifier
                     .size(40.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(c.surface)
-                    .border(1.dp, c.line, RoundedCornerShape(12.dp))
+                    .nosihMetallicCard(radius = 14.dp)
                     .clickable(role = Role.Button, onClick = onBack),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(PuIcons.Back, contentDescription = "Back", tint = c.text, modifier = Modifier.size(20.dp))
             }
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(10.dp))
+            NosihNeuralHalo(size = 40.dp, active = !globalKillActive)
+            Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                Text("NOSIH Intelligence Hub", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = c.text)
-                Text(
-                    "${hud.activeAccelerator} · ${String.format(Locale.US, "%.1f°C", hud.tempCelsius)} · ${autonomyMode.name} · LoRA:${hud.activeLoraAdapter}",
-                    style = MonoStyle,
-                    fontSize = 11.sp,
-                    color = c.textSub,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Text("NOSIH Intelligence Hub", fontSize = 18.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.2).sp, color = c.text)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    NosihNeuralPulseDot(
+                        color = if (globalKillActive) c.danger else c.accent,
+                        size = 5.5.dp,
+                        active = !globalKillActive,
+                    )
+                    Text(
+                        "${hud.activeAccelerator} · ${String.format(Locale.US, "%.1f°C", hud.tempCelsius)} · ${autonomyMode.name} · LoRA:${hud.activeLoraAdapter}",
+                        style = MonoStyle,
+                        fontSize = 11.sp,
+                        color = c.textSub,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
 
-        // 6-Tab Segmented Switcher
+        // 6-Tab Obsidian Neural Segmented Switcher
         Row(
             Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 14.dp, vertical = 4.dp)
-                .clip(RoundedCornerShape(12.dp))
+                .clip(RoundedCornerShape(16.dp))
                 .background(c.segmentBg)
-                .padding(3.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                .border(1.dp, nosihMetallicBorderBrush(accentRim = false), RoundedCornerShape(16.dp))
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
         ) {
             HUB_TABS.forEachIndexed { idx, title ->
                 val active = selectedTab == idx
+                val tabShape = RoundedCornerShape(12.dp)
                 Box(
                     Modifier
                         .weight(1f)
-                        .clip(RoundedCornerShape(9.dp))
-                        .background(if (active) c.segmentOn else c.segmentBg)
+                        .clip(tabShape)
+                        .background(if (active) c.segmentOn else Color.Transparent)
+                        .then(
+                            if (active) {
+                                Modifier.border(1.dp, nosihMetallicBorderBrush(accentRim = true), tabShape)
+                            } else {
+                                Modifier
+                            },
+                        )
                         .clickable { selectedTab = idx }
                         .padding(vertical = 8.dp, horizontal = 3.dp),
                     contentAlignment = Alignment.Center,
@@ -437,7 +462,7 @@ fun NosihDashboardScreen(
                         text = title,
                         fontSize = 11.sp,
                         fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                        color = if (active) c.text else c.textSub,
+                        color = if (active) c.accentText else c.textSub,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -2235,10 +2260,12 @@ private fun BannerRow(text: String, isAccent: Boolean) {
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 4.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(if (isAccent) c.accentSoft else c.surface)
-            .border(1.dp, if (isAccent) c.accentBorder else c.line, RoundedCornerShape(10.dp))
-            .padding(10.dp),
+            .nosihMetallicCard(
+                radius = 16.dp,
+                accentRim = isAccent,
+                containerColor = if (isAccent) c.accentSoft else c.surface,
+            )
+            .padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
         Text(text, fontSize = 12.sp, color = if (isAccent) c.accentText else c.text)
     }
@@ -2305,13 +2332,27 @@ private fun NosihCard(
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(c.surface)
-            .border(1.dp, c.line, RoundedCornerShape(16.dp))
-            .padding(14.dp),
+            .nosihMetallicCard(radius = 20.dp)
+            .padding(16.dp),
     ) {
-        Text(title, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, color = c.text)
-        Spacer(Modifier.height(8.dp))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Box(
+                Modifier
+                    .width(3.dp)
+                    .height(15.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(c.haloStart, c.haloEnd),
+                        ),
+                    ),
+            )
+            Text(title, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, color = c.text)
+        }
+        Spacer(Modifier.height(10.dp))
         content()
     }
 }
@@ -2356,13 +2397,19 @@ private fun ActionButton(
         primary -> c.onPrimary
         else -> c.text
     }
-    val borderColor = if (danger) c.dangerBorder else c.line
+    val shape = RoundedCornerShape(14.dp)
     Box(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(shape)
             .background(if (enabled) bg else c.chip)
-            .border(1.dp, borderColor, RoundedCornerShape(12.dp))
+            .then(
+                when {
+                    danger -> Modifier.border(1.dp, c.dangerBorder, shape)
+                    primary -> Modifier.border(1.dp, c.silver.copy(alpha = if (c.dark) 0.45f else 0.3f), shape)
+                    else -> Modifier.border(1.dp, nosihMetallicBorderBrush(accentRim = false), shape)
+                },
+            )
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 11.dp),
         contentAlignment = Alignment.Center,

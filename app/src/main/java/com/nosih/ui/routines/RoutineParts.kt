@@ -24,6 +24,8 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -56,12 +58,20 @@ import kotlin.math.ln
 @Composable
 fun RadiusMap(lat: Double, lng: Double, radiusM: Int, modifier: Modifier = Modifier) {
     val dark = pu.dark
+    val webRetrievalBlocked by com.nosih.NosihRuntime.webRetrievalBlocked.collectAsState()
+    val operatingMode = if (com.nosih.NosihRuntime.isReady) {
+        com.nosih.NosihRuntime.privacyGuardian.operatingMode.collectAsState().value
+    } else {
+        null
+    }
+    val allowMapNetwork = operatingMode?.allowsWebRetrieval ?: !webRetrievalBlocked
     val accent = pu.accent.toArgb()
     // osmdroid draws its tiles past the view's own bounds, over the card's title and rows, unless the box clips.
     Box(modifier.clipToBounds()) {
         AndroidView(
             factory = { ctx ->
                 MapView(ctx).apply {
+                    setUseDataConnection(allowMapNetwork)
                     setTileSource(TileSourceFactory.MAPNIK)
                     zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
                     setMultiTouchControls(false)
@@ -72,6 +82,7 @@ fun RadiusMap(lat: Double, lng: Double, radiusM: Int, modifier: Modifier = Modif
                 }
             },
             update = { map ->
+                map.setUseDataConnection(allowMapNetwork)
                 map.overlayManager.tilesOverlay.setColorFilter(if (dark) TilesOverlay.INVERT_COLORS else null)
                 for (o in map.overlays.toList()) if (o is Marker) o.onDetach(map)
                 map.overlays.clear()

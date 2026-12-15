@@ -119,26 +119,39 @@ std::vector<NodePtr> Engine::topological_sort(const std::vector<NodePtr>& roots)
 
 void Engine::accumulate_grad(const TensorPtr& tensor, const TensorPtr& grad) {
     if (!tensor || !grad) return;
-    
+
+    if (grad->dtype() != kFloat32) {
+        throw std::runtime_error("Engine::accumulate_grad: gradient tensor must have float32 dtype");
+    }
+
     const Tensor* raw_ptr = tensor.get();
-    
+
     #ifdef AUTOGRAD_DEBUG
     // Debug only
     #endif
-    
+
     auto it = pending_grads_.find(raw_ptr);
-    
+
     if (it == pending_grads_.end()) {
         // First gradient for this tensor. Take shared ownership directly; a
         // clone here doubles large intermediate gradients without changing
-        // semantics. Later contributors are accumulated in place below.
+        // semantics. Copy-on-write below prevents aliased in-place mutation.
         pending_grads_[raw_ptr] = grad;
     } else {
         // Accumulate with existing gradient
         auto& existing_grad = it->second;
+        if (existing_grad->dtype() != kFloat32) {
+            throw std::runtime_error("Engine::accumulate_grad: existing gradient tensor must have float32 dtype");
+        }
+        if (existing_grad->shape() != grad->shape()) {
+            throw std::runtime_error("Engine::accumulate_grad: gradient shape mismatch");
+        }
+        if (existing_grad.use_count() > 1) {
+            existing_grad = existing_grad->clone();
+        }
         const float* new_grad_data = grad->data<float>();
         float* accum_grad_data = existing_grad->data<float>();
-        
+
         for (int64_t i = 0; i < existing_grad->numel(); ++i) {
             accum_grad_data[i] += new_grad_data[i];
         }
@@ -154,6 +167,30 @@ void Engine::run_backward_impl(const std::vector<TensorPtr>& outputs,
                               const std::vector<TensorPtr>& output_grads,
                               Gradients* collected) {
     if (!enabled_) return;
+
+    struct BackwardGradDisableGuard {
+        Engine* engine;
+        bool previous_enabled;
+        explicit BackwardGradDisableGuard(Engine* e)
+            : engine(e), previous_enabled(e->enabled_) {
+            engine->enabled_ = false;
+        }
+        ~BackwardGradDisableGuard() {
+            if (engine) {
+                engine->enabled_ = previous_enabled;
+            }
+        }
+    } grad_disable_guard{this};
+
+    struct BackwardCleanupGuard {
+        Engine* engine;
+        ~BackwardCleanupGuard() {
+            if (engine) {
+                engine->pending_grads_.clear();
+                engine->clear_graph();
+            }
+        }
+    } cleanup_guard{this};
 
     // Prepare root nodes and gradients
     std::vector<NodePtr> roots;
@@ -204,16 +241,8 @@ void Engine::run_backward_impl(const std::vector<TensorPtr>& outputs,
         std::vector<TensorPtr> input_grads;
         bool used_legacy = false;
         if (node->backward_fn) {
-            // Nested VJPs are first-order only; do not build a graph of gradients.
-            const bool previous_enabled = enabled_;
-            if (collected) enabled_ = false;
-            try {
-                input_grads = node->backward_fn->apply(node_grad);
-            } catch (...) {
-                if (collected) enabled_ = previous_enabled;
-                throw;
-            }
-            if (collected) enabled_ = previous_enabled;
+            // First-order backward executes with autograd disabled via grad_disable_guard.
+            input_grads = node->backward_fn->apply(node_grad);
         } else if (!collected && node->tensor->grad_fn_) {
             used_legacy = true;
             input_grads = node->tensor->grad_fn_(node_grad);
@@ -274,10 +303,21 @@ void Engine::run_backward_impl(const std::vector<TensorPtr>& outputs,
             should_write = tensor_shared->is_leaf() || tensor_shared->retains_grad();
             #endif
             if (should_write) {
+                if (!grad) continue;
+                if (grad->dtype() != kFloat32) {
+                    throw std::runtime_error("Engine::run_backward_impl: gradient dtype must be float32");
+                }
                 if (tensor_shared->grad()) {
                     TensorPtr existing = tensor_shared->grad();
+                    if (existing->dtype() != kFloat32) {
+                        throw std::runtime_error("Engine::run_backward_impl: existing leaf gradient dtype must be float32");
+                    }
                     if (existing->shape() != grad->shape()) {
                         throw std::runtime_error("Gradient shape mismatch during leaf accumulation");
+                    }
+                    if (existing.use_count() > 2) {
+                        existing = existing->clone();
+                        tensor_shared->set_grad(existing);
                     }
                     const float* src = grad->data<float>();
                     float* dst = existing->data<float>();
@@ -285,7 +325,7 @@ void Engine::run_backward_impl(const std::vector<TensorPtr>& outputs,
                         dst[i] += src[i];
                     }
                 } else {
-                    tensor_shared->set_grad(grad);
+                    tensor_shared->set_grad(grad.use_count() > 1 ? grad->clone() : grad);
                 }
                 #ifdef AUTOGRAD_DEBUG
                 // Debug only

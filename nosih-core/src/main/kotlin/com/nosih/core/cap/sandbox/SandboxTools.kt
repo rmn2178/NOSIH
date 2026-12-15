@@ -52,8 +52,13 @@ private const val GB = 1L shl 30
 internal const val DEFAULT_TIMEOUT_SEC = 60
 /** 导入技能头一次跑脚本前补装依赖的时限(大包如 LibreOffice 要下几百 MB)。 */
 private const val INSTALL_TIMEOUT_MS = 900_000L
-/** 本进程里已补齐的依赖组合:不再每次都查。 */
-private val preparedNeeds: MutableSet<Set<String>> = java.util.Collections.synchronizedSet(HashSet())
+/** 按根文件系统实例/标记缓存已补齐的依赖组合:重置根文件系统后自动失效重装。 */
+private val preparedNeeds: MutableSet<Pair<String, Set<String>>> = java.util.Collections.synchronizedSet(HashSet())
+
+/** 供根文件系统重置或测试清空依赖缓存。 */
+fun clearPreparedSkillNeeds() {
+    preparedNeeds.clear()
+}
 internal const val MAX_READ_BYTES = 262_144
 /** 运行环境没准备好时,工具最多等这么久(首次启动解包约一两分钟)。 */
 internal const val PREPARE_WAIT_MS = 120_000L
@@ -339,20 +344,21 @@ internal class SandboxTools(
         if (!runnable) return unavailable("$rel is not runnable now: $why.")
         if (sandbox.hostPath(ws, path, forWrite = false)?.isFile != true) return unavailable("$rel is missing from the source directory.")
         storageLow()?.let { return it }
-        // 导入的技能:头一次跑时补装它要的程序和库(本进程装好过的不再查)
+        // /opt/mika/skills 在沙箱里写得动(PRoot 的绑定可写),先逐字节核对打包的那份再装依赖、跑脚本
+        if (!sandbox.verifyScript(skillRel, rel)) return unavailable("$rel differs from the copy that comes with NOSIH and could not be restored, so it was not run.")
+        // 导入的技能:头一次跑时补装它要的程序和库(按根文件系统实例缓存，重置后自动重装)
         val installs = entry.needs.filter { n -> listOf("apk:", "py:", "npm:").any(n::startsWith) }
-        if (skillRel.startsWith("${ImportedSkillNote.DIR}/") && installs.isNotEmpty() && installs.toSet() !in preparedNeeds) {
+        val needsKey = rootfsCacheKey(ws) to installs.toSet()
+        if (skillRel.startsWith("${ImportedSkillNote.DIR}/") && installs.isNotEmpty() && needsKey !in preparedNeeds) {
             onProgress("preparing what $skillRel needs")
             val r = sandbox.run(ws, listOf("/bin/sh", "-c", SkillDeps.installScript(installs)), null, INSTALL_TIMEOUT_MS, onProgress)
-            if (r.exitCode == 0) preparedNeeds += installs.toSet()
+            if (r.exitCode == 0) preparedNeeds += needsKey
             else {
                 val missing = r.output.lineSequence().firstOrNull { it.startsWith("MISSING:") }?.removePrefix("MISSING:")?.trim()
                 return unavailable("could not install what $rel needs" + (missing?.let { " ($it)" } ?: "") + ". " +
                     (if (!network) ScriptManifest.NEEDS_NETWORK + ", then try again." else "Tell the user; the script was not run."))
             }
         }
-        // /opt/mika/skills 在沙箱里写得动(PRoot 的绑定可写),所以跑之前逐字节核对打包的那份
-        if (!sandbox.verifyScript(skillRel, rel)) return unavailable("$rel differs from the copy that comes with NOSIH and could not be restored, so it was not run.")
         (onScript ?: onCommand)((listOf("$skillRel/$rel") + args).joinToString(" "))
         return commandResult(sandbox.runWithPhone(ws, listOf(interpreter, path) + args, null, timeout * 1000L, onProgress,
             phoneHandler(callId, sub, tools)), ws)
@@ -799,10 +805,11 @@ internal class SandboxTools(
 
     internal suspend fun shareFile(a: Args, ws: String): ToolExecution {
         val path = a.str("path", max = 4096) ?: return fail("invalid_arguments", "path: required")
-        val (f, name) = withContext(Dispatchers.IO) { ShareRules.check(sandbox, ws, path, a.str("name", min = 0, max = 200)) }
+        val requestedName = a.str("name", min = 0, max = 200)
         a.str("folderPath", max = 4096)?.let { target ->
             if (!FolderFiles.owns(target)) return fail("invalid_folder_path", "folderPath must be under a granted /folders path.")
             return sandbox.tree.shared { withContext(Dispatchers.IO) {
+                ShareRules.check(sandbox, ws, path, requestedName)
                 val source = resolve(ws, path, write = false) ?: return@withContext outside()
                 sandbox.files.openRead(source.root, source.rel).use { g ->
                     if (g.size > FolderFiles.MAX_BYTES) return@withContext fail("file_too_large", "Granted-folder text files are limited to 1 MiB.")
@@ -813,14 +820,51 @@ internal class SandboxTools(
                 }
             } }
         }
-        val saved = sandbox.share(f, name)
-        return ToolExecution(okObj { put("savedAs", saved) })
+        return sandbox.tree.shared {
+            val (f, name, source) = withContext(Dispatchers.IO) {
+                val (checked, saveAs) = ShareRules.check(sandbox, ws, path, requestedName)
+                val resolved = resolve(ws, path, write = true)
+                    ?: throw SandboxError("path_outside_workspace", OUTSIDE, recoverable = true)
+                Triple(checked, saveAs, resolved)
+            }
+            // 在调用 sandbox.share 期间保持 openRead 句柄打开并再次核对普通文件、单硬链接和大小，尽量收窄 TOCTOU 窗口
+            val opened = withContext(Dispatchers.IO) {
+                sandbox.files.openRead(source.root, source.rel)
+            }
+            val saved = opened.use { g ->
+                if (g.stat.kind != com.nosih.core.workspace.FdStat.Kind.FILE) {
+                    throw SandboxError(WorkspaceFileGate.NOT_A_FILE, "Not a regular file (a directory, link or special file).", recoverable = true)
+                }
+                if (g.stat.nlink != 1L) {
+                    throw SandboxError(WorkspaceFileGate.LINKED_FILE, "The file has more than one hard link, so NOSIH does not use it; copy it (cp) and use the copy.", recoverable = true)
+                }
+                if (g.size > ShareRules.MAX_BYTES) {
+                    throw SandboxError("file_too_large", "${source.path} is ${g.size shr 20} MB; at most 100 MB can be shared.", recoverable = true)
+                }
+                sandbox.share(f, name)
+            }
+            ToolExecution(okObj { put("savedAs", saved) })
+        }
     }
 
     private fun notText(path: String, size: Long, type: String, why: String) = ToolExecution(buildJsonObject {
         put("ok", false); put("error", "not_text"); put("message", "$why $path is $size bytes ($type); its content is not returned.")
         put("recoverable", true); put("size", size); put("type", type)
     })
+
+    private fun rootfsCacheKey(ws: String): String {
+        val skillsRoot = sandbox.hostRoot(ws, SandboxPaths.SKILLS, forWrite = false)?.first
+        val rootfs = skillsRoot?.parentFile?.let { File(it, "rootfs") }?.takeIf { it.exists() }
+        val marker = rootfs ?: skillsRoot
+        val pathPart = marker?.let { runCatching { it.canonicalPath }.getOrDefault(it.absolutePath) }
+            ?: System.identityHashCode(sandbox).toString()
+        val statPart = marker?.let { f ->
+            val attrs = runCatching { Files.readAttributes(f.toPath(), java.nio.file.attribute.BasicFileAttributes::class.java) }.getOrNull()
+            val key = attrs?.fileKey()?.toString().orEmpty()
+            "${f.lastModified()}:$key"
+        }.orEmpty()
+        return "$pathPart#$statPart"
+    }
 
     private fun unavailable(why: String) = fail("script_unavailable", why, recoverable = false)
     private fun outside() = fail("path_outside_workspace", OUTSIDE)

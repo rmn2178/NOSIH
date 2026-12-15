@@ -16,6 +16,7 @@ import org.junit.Test
 /** Ollama 的搜索、抓取的请求形状和解析;直接取一页读成文字;取不到时说清楚原因。 */
 class OllamaAndDirectFetchTest {
     private val client = OkHttpClient()
+    private fun loopbackDirectFetch() = DirectFetch(client, allowLoopbackForTest = true)
 
     private fun json(body: String, code: Int = 200) = MockResponse().setResponseCode(code).setHeader("Content-Type", "application/json").setBody(body)
     private fun html(body: String, code: Int = 200) = MockResponse().setResponseCode(code).setHeader("Content-Type", "text/html; charset=utf-8").setBody(body)
@@ -88,7 +89,7 @@ class OllamaAndDirectFetchTest {
         <nav><a href="/home">Home</a> <a href="/about">About</a></nav>
         <main><h1>Heading</h1>$article<ul><li>First</li><li>Second</li></ul><a href="/next">Next page</a></main>
         <footer>Copyright footer</footer></body></html>""")) { server ->
-        val result = DirectFetch(client).fetch(server.url("/a").toString())
+        val result = loopbackDirectFetch().fetch(server.url("/a").toString())
         val page = (result as WebFetchResult.Success).page
         assertEquals("Example", page.title)
         assertTrue(page.text.startsWith("# Heading"))
@@ -108,7 +109,7 @@ class OllamaAndDirectFetchTest {
                 "<p>After   example</p>",
         ),
     ) { server ->
-        val page = (DirectFetch(client).fetch(server.url("/code").toString()) as WebFetchResult.Success).page
+        val page = (loopbackDirectFetch().fetch(server.url("/code").toString()) as WebFetchResult.Success).page
         assertEquals(
             "Before example\n\nif ready:\n    print('two  spaces')\n\tprint('tab')\n\n" +
                 "    first_column  second_column\n\nAfter example",
@@ -120,15 +121,29 @@ class OllamaAndDirectFetchTest {
         MockResponse().setResponseCode(302).setHeader("Location", "/b"),
         html("<html><body>$article</body></html>"),
     ) { server ->
-        val page = (DirectFetch(client).fetch(server.url("/a").toString()) as WebFetchResult.Success).page
+        val page = (loopbackDirectFetch().fetch(server.url("/a").toString()) as WebFetchResult.Success).page
         assertEquals(server.url("/a").toString(), page.url)
         assertEquals(server.url("/b").toString(), page.finalUrl)
+    }
+
+    @Test fun directFetchBlocksLoopbackPrivateAndRedirectsToPrivateByDefault() = withServer(
+        MockResponse().setResponseCode(302).setHeader("Location", "http://169.254.169.254/latest/meta-data/"),
+    ) { server ->
+        val prod = DirectFetch(client)
+        assertEquals("blocked_address", (prod.fetch(server.url("/a").toString()) as WebFetchResult.Failure).code)
+        assertEquals("blocked_address", (prod.fetch("http://127.0.0.1/secret") as WebFetchResult.Failure).code)
+        assertEquals("blocked_address", (prod.fetch("http://10.0.0.1/admin") as WebFetchResult.Failure).code)
+        assertEquals("blocked_address", (prod.fetch("http://169.254.169.254/latest/meta-data/") as WebFetchResult.Failure).code)
+        assertEquals(0, server.requestCount)
+        // Even with allowLoopbackForTest = true, redirecting to a private/link-local address is refused
+        val redirected = loopbackDirectFetch().fetch(server.url("/redirect").toString()) as WebFetchResult.Failure
+        assertEquals("blocked_address", redirected.code)
     }
 
     @Test fun directFetchGivesPlainTextAsIs() = withServer(
         MockResponse().setHeader("Content-Type", "text/plain; charset=utf-8").setBody("just text"),
     ) { server ->
-        assertEquals("just text", (DirectFetch(client).fetch(server.url("/t.txt").toString()) as WebFetchResult.Success).page.text)
+        assertEquals("just text", (loopbackDirectFetch().fetch(server.url("/t.txt").toString()) as WebFetchResult.Success).page.text)
     }
 
     /** 超过读取上限的响应照常给前面那部分,并标明没读完;正好等于上限的不算。没有 Content-Length 的分块响应也一样。 */
@@ -138,7 +153,7 @@ class OllamaAndDirectFetchTest {
             server.enqueue(MockResponse().setHeader("Content-Type", "text/plain").setBody(atLimit))
             server.enqueue(MockResponse().setHeader("Content-Type", "text/plain").setChunkedBody(atLimit + "y", 8192))
             server.enqueue(MockResponse().setHeader("Content-Type", "text/html").setChunkedBody("<p>${"word ".repeat(700_000)}</p><p>tail</p>", 8192))
-            val fetch = DirectFetch(client)
+            val fetch = loopbackDirectFetch()
             val exact = (fetch.fetch(server.url("/exact").toString()) as WebFetchResult.Success).page
             assertEquals(atLimit.length, exact.text.length)
             assertFalse(exact.cut)
@@ -157,7 +172,7 @@ class OllamaAndDirectFetchTest {
         html("""<html><body><div id="app"></div><script src="/app.js"></script><noscript>Enable JavaScript</noscript></body></html>"""),
         MockResponse().setHeader("Content-Type", "application/pdf").setBody("%PDF-1.7"),
     ) { server ->
-        val fetch = DirectFetch(client)
+        val fetch = loopbackDirectFetch()
         val http = fetch.fetch(server.url("/").toString()) as WebFetchResult.Failure
         assertEquals("http_error", http.code)
         assertTrue(http.message.contains("403"))
@@ -176,7 +191,7 @@ class OllamaAndDirectFetchTest {
         // 单页应用的壳:一个字没有
         html("""<html><body><div id="root"></div><script src="/bundle.js"></script></body></html>"""),
     ) { server ->
-        val fetch = DirectFetch(client)
+        val fetch = loopbackDirectFetch()
         val short = (fetch.fetch(server.url("/short").toString()) as WebFetchResult.Success).page
         assertEquals("Example Domain", short.title)
         assertTrue(short.text.contains("documentation examples"))

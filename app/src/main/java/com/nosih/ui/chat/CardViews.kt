@@ -41,6 +41,7 @@ import com.nosih.ui.theme.MonoStyle
 import com.nosih.ui.theme.PuButton
 import com.nosih.ui.theme.PuColors
 import com.nosih.ui.theme.PuIcons
+import com.nosih.ui.theme.nosihMetallicBorderBrush
 import com.nosih.ui.theme.pu
 
 /** Colours and icon of a risk category (Cards / ChatConfirm / OverlayConfirm boards). */
@@ -54,22 +55,29 @@ fun RiskCategory.look(c: PuColors): CategoryLook = when (this) {
     RiskCategory.CHANGE -> CategoryLook(PuIcons.Gear, c.accentText, c.accentSoft, c.accentBorder, false)
 }
 
-/** The floating card shell: white, 22dp corners, soft shadow. */
+/** Obsidian Neural floating card shell: 20dp rounded-squircle with 1dp metallic gradient stroke. */
 @Composable
 fun CardShell(
     modifier: Modifier = Modifier,
     border: Color = pu.line,
-    radius: Dp = 22.dp,
+    radius: Dp = 20.dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val shape = RoundedCornerShape(radius)
+    val useMetallic = border == pu.line
     Column(
         modifier
             .fillMaxWidth()
-            .shadow(10.dp, shape, ambientColor = Color(0x2914161A), spotColor = Color(0x2914161A))
+            .shadow(10.dp, shape, ambientColor = pu.scrim, spotColor = pu.scrim)
             .clip(shape)
             .background(pu.surface)
-            .border(1.dp, border, shape)
+            .then(
+                if (useMetallic) {
+                    Modifier.border(1.dp, nosihMetallicBorderBrush(accentRim = false), shape)
+                } else {
+                    Modifier.border(1.dp, border, shape)
+                },
+            )
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         content = content,

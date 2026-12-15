@@ -1,8 +1,16 @@
 package com.nosih
 
+import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
+import android.content.pm.PackageManager
 import android.hardware.display.DisplayManager
+import android.os.Build
 import android.util.Log
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import com.nosih.agent.AgentActionPolicy
 import com.nosih.agent.MultiStepTaskEngine
 import com.nosih.agent.ProactiveBriefingEngine
@@ -28,6 +36,7 @@ import com.nosih.core.run.RunInput
 import com.nosih.core.run.RunSpec
 import com.nosih.core.safety.gate.ConfirmationGate
 import com.nosih.core.safety.gate.IrrevAction
+import com.nosih.core.trigger.TriggerDefinition
 import com.nosih.diagnostics.DeviceSelfCheckEngine
 import com.nosih.engine.nosih.LocalInferenceTuningSnapshot
 import com.nosih.engine.nosih.NosihAgentBridge
@@ -77,6 +86,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -100,6 +110,7 @@ import java.util.concurrent.ConcurrentHashMap
  */
 object NosihRuntime {
     private const val TAG = "NosihRuntime"
+    private const val CHANNEL_TRIGGER_REMINDERS = "nosih_trigger_reminders"
     private const val POCKET_COMPLETION_FALLBACK_DELAY_MS = 400L
     private val runtimeIoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val pendingPocketCompletions = ConcurrentHashMap<String, Job>()
@@ -188,8 +199,11 @@ object NosihRuntime {
     lateinit var backupEngine: NosihBackupEngine
         private set
 
-    /** Strict zero-cloud toggle (true by default for privacy-first NOSIH operation; synced with PrivacyGuardian). */
+    /** Strict zero-cloud external AI API toggle (`!mode.allowsExternalAiApi`; synced with PrivacyGuardian). */
     val localOnlyMode = MutableStateFlow(true)
+
+    /** General web retrieval block (`!mode.allowsWebRetrieval`: true in `FULLY_OFFLINE`, false in `LOCAL_PLUS_INTERNET` / `EXTERNAL_API_AUTHORIZED`). */
+    val webRetrievalBlocked = MutableStateFlow(true)
 
     /** Live toggle for showing the floating PiP virtual display preview in Compose. */
     val floatingPipVisible = MutableStateFlow(false)
@@ -206,8 +220,9 @@ object NosihRuntime {
             orchestrator = AdaptiveComputeOrchestrator(app)
             knowledgeGraph = SqliteKnowledgeGraphStore(app, vaultCipher)
             hybridRetriever = HybridMemoryRetriever(AppGraph.memories, knowledgeGraph)
-            privacyGuardian = PrivacyGuardian(app).apply { seedDefaultAppRules() }
+            privacyGuardian = PrivacyGuardian(app)
             localOnlyMode.value = !privacyGuardian.isExternalAiAuthorized()
+            webRetrievalBlocked.value = !privacyGuardian.isWebRetrievalAllowed()
 
             sensorEngine = SensorIntelligenceEngine(app)
             cameraDocumentEngine = CameraDocumentIntelligenceEngine(
@@ -223,7 +238,7 @@ object NosihRuntime {
                 orchestrator = orchestrator,
                 sensorEngine = sensorEngine,
             )
-            modelRegistry = ModelRegistryManager(app).apply { ensureDirectories() }
+            modelRegistry = ModelRegistryManager(app)
             loraTrainer = NightLoraTrainer(app, orchestrator)
             skillRegistry = AppSkillRegistry(app)
 
@@ -247,7 +262,7 @@ object NosihRuntime {
                 privacyGuardian = privacyGuardian,
                 crystallizationBridge = skillCrystallizationBridge,
                 storageCodec = vaultCipher,
-            ).also { runCatching { it.recover() } }
+            )
             proactiveTriageStore = NosihProactiveTriageStore(
                 context = app,
                 privacyGuardian = privacyGuardian,
@@ -257,6 +272,7 @@ object NosihRuntime {
                 context = app,
                 knowledgeGraphStore = knowledgeGraph,
                 privacyGuardian = privacyGuardian,
+                storageCodec = vaultCipher,
             )
 
             val configProvider: () -> LocalLlmConfig = {
@@ -436,9 +452,9 @@ object NosihRuntime {
                 store = triggerStore,
                 coordinator = taskCoordinator,
                 onReminderDelivered = { trigger ->
-                    runCatching {
-                        voiceBridge.speak(trigger.goal)
-                    }
+                    val text = trigger.reminderText?.takeIf { it.isNotBlank() } ?: trigger.goal
+                    runCatching { postTriggerReminderNotification(app, trigger, text) }
+                    runCatching { voiceBridge.speak(text) }
                 },
             )
 
@@ -505,18 +521,72 @@ object NosihRuntime {
                 },
             )
 
-            orchestrator.evaluate(localOnly = localOnlyMode.value)
+            // Perform fast deterministic seeding & directory prep synchronously before flipping initialized = true.
+            val guardian = privacyGuardian
+            val registry = modelRegistry
+            runCatching { guardian.seedDefaultAppRules() }
+                .onFailure { err -> Log.w(TAG, "Failed to seed default PrivacyGuardian rules", err) }
+            runCatching { registry.ensureDirectories() }
+                .onFailure { err -> Log.w(TAG, "Failed to prepare model directories", err) }
+
             initialized = true
 
+            // Offload heavier startup recovery, compute evaluation, and alarm scheduling to Dispatchers.IO.
+            val teach = teachRuntime
+            val orch = orchestrator
             val coord = taskCoordinator
             val triggers = triggerRuntime
             runtimeIoScope.launch {
+                runCatching { teach.recover() }
+                    .onFailure { err -> Log.w(TAG, "Failed to recover teach sessions on startup", err) }
+                runCatching { orch.evaluate(localOnly = localOnlyMode.value) }
+                    .onFailure { err -> Log.w(TAG, "Failed to evaluate initial compute plan", err) }
                 runCatching { coord.recoverInterruptedTasks() }
                     .onFailure { err -> Log.w(TAG, "Failed to recover interrupted tasks on startup", err) }
                 runCatching { triggers.startOrRearm() }
                     .onFailure { err -> Log.w(TAG, "Failed to start or rearm scheduled triggers on startup", err) }
             }
         }
+    }
+
+    private fun postTriggerReminderNotification(
+        app: Context,
+        trigger: TriggerDefinition,
+        text: String,
+    ) {
+        val nm = app.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        val channel = NotificationChannel(
+            CHANNEL_TRIGGER_REMINDERS,
+            "NOSIH Scheduled Reminders",
+            NotificationManager.IMPORTANCE_HIGH,
+        ).apply {
+            description = "Fixed reminders triggered by NOSIH schedules."
+            enableVibration(true)
+        }
+        nm.createNotificationChannel(channel)
+
+        val openPending = PendingIntent.getActivity(
+            app,
+            trigger.id.hashCode(),
+            NosihTaskService.mainActivityIntent(app, trigger.threadId),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val notification = NotificationCompat.Builder(app, CHANNEL_TRIGGER_REMINDERS)
+            .setSmallIcon(R.drawable.ic_stat_nosih)
+            .setContentTitle("NOSIH Reminder")
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(openPending)
+            .build()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(app, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        val notificationId = 3400 + (trigger.id.hashCode() and 0x0FFF)
+        runCatching { nm.notify(notificationId, notification) }
     }
 
     /**
@@ -536,6 +606,7 @@ object NosihRuntime {
         )
         if (applied) {
             localOnlyMode.value = !mode.allowsExternalAiApi
+            webRetrievalBlocked.value = !mode.allowsWebRetrieval
             orchestrator.evaluate(localOnly = localOnlyMode.value)
         }
         return applied
@@ -727,7 +798,16 @@ object NosihRuntime {
     /** Clears all NOSIH tables, encrypted vault data, custom skills/routes/checkpoints/backups, and LoRA weights during FullWipe. */
     fun wipeAll(context: Context) = synchronized(this) {
         val app = context.applicationContext ?: context
-        runtimeIoScope.coroutineContext[Job]?.cancelChildren()
+        val parentJob = runtimeIoScope.coroutineContext[Job]
+        val activeChildren = parentJob?.children?.toList().orEmpty()
+        parentJob?.cancelChildren()
+        if (activeChildren.isNotEmpty()) {
+            runCatching {
+                runBlocking {
+                    activeChildren.forEach { it.join() }
+                }
+            }
+        }
         pendingPocketCompletions.clear()
         runCatching { ReadAloud.shutdown() }
         if (initialized) {
@@ -735,7 +815,8 @@ object NosihRuntime {
             localLlmClient.invalidateCachedSession()
             runCatching { sensorEngine.shutdown() }
             runCatching { cameraDocumentEngine.clearRecentHistory() }
-            runCatching { taskCoordinator.pauseAll("Full wipe requested") }
+            runCatching { taskCoordinator.cancelAllForWipe() }
+            runCatching { triggerRuntime.cancelAlarms() }
             runCatching { lazyVirtualDisplay.release() }
             runCatching { adpfBridge.shutdown() }
             runCatching { pocketGuard.shutdown() }
@@ -743,10 +824,12 @@ object NosihRuntime {
             knowledgeGraph.clearAll()
             privacyGuardian.clearAll()
             localOnlyMode.value = true
+            webRetrievalBlocked.value = true
             evolutionEngine.clearHistory()
             multiStepEngine.clearCustomWorkflows()
             skillRegistry.clearLearnedSkills()
         }
+        runCatching { NosihTriggerRuntime.cancelPendingAlarms(app) }
         if (!initialized) {
             runCatching {
                 val dbFile = app.getDatabasePath("chat.db")
@@ -758,7 +841,7 @@ object NosihRuntime {
                     ).use { db ->
                         listOf(
                             "kg_edges", "kg_nodes", "memory_vectors", "user_profile",
-                            "topic_pool", "contact_pool", "evolution_runs", "privacy_app_rules",
+                            "topic_pool", "contact_pool", "evolution_runs", "app_access_rules",
                         ).forEach { table ->
                             runCatching { db.execSQL("DELETE FROM $table") }
                         }
@@ -779,9 +862,12 @@ object NosihRuntime {
             "nosih_lora_meta",
             "nosih_night_schedule_policy",
             "nosih_privacy_guardian_prefs",
+            "nosih_vault_meta",
         ).forEach { prefName ->
-            runCatching { app.getSharedPreferences(prefName, Context.MODE_PRIVATE).edit().clear().apply() }
+            runCatching { app.getSharedPreferences(prefName, Context.MODE_PRIVATE).edit().clear().commit() }
         }
+        localOnlyMode.value = true
+        webRetrievalBlocked.value = true
         initialized = false
     }
 }

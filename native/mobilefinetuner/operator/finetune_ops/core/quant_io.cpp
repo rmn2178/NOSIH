@@ -2,6 +2,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include <limits>
 
 namespace ops {
 namespace {
@@ -28,6 +29,35 @@ bool read_all(std::FILE* f, void* data, size_t n) {
 template <typename T>
 bool read_pod(std::FILE* f, T& v) {
     return read_all(f, &v, sizeof(T));
+}
+
+bool get_file_size(std::FILE* f, uint64_t& out_size) {
+#if defined(_WIN32)
+    const auto cur = _ftelli64(f);
+    if (cur < 0 || _fseeki64(f, 0, SEEK_END) != 0) return false;
+    const auto end = _ftelli64(f);
+    if (end < 0 || _fseeki64(f, cur, SEEK_SET) != 0) return false;
+#else
+    const auto cur = ftello(f);
+    if (cur < 0 || fseeko(f, 0, SEEK_END) != 0) return false;
+    const auto end = ftello(f);
+    if (end < 0 || fseeko(f, cur, SEEK_SET) != 0) return false;
+#endif
+    out_size = static_cast<uint64_t>(end);
+    return true;
+}
+
+bool get_remaining_bytes(std::FILE* f, uint64_t file_size, uint64_t& out_remaining) {
+#if defined(_WIN32)
+    const auto pos = _ftelli64(f);
+#else
+    const auto pos = ftello(f);
+#endif
+    if (pos < 0) return false;
+    const uint64_t upos = static_cast<uint64_t>(pos);
+    if (upos > file_size) return false;
+    out_remaining = file_size - upos;
+    return true;
 }
 
 }  // namespace
@@ -81,6 +111,13 @@ bool read_quant_model(const std::string& path, std::vector<QuantTensor>& out,
         return false;
     }
 
+    uint64_t file_size = 0;
+    if (!get_file_size(f, file_size)) {
+        std::fclose(f);
+        if (err) *err = "cannot determine file size for " + path;
+        return false;
+    }
+
     char magic[8];
     uint32_t version = 0;
     uint32_t count = 0;
@@ -100,12 +137,30 @@ bool read_quant_model(const std::string& path, std::vector<QuantTensor>& out,
         return false;
     }
 
+    constexpr uint32_t kMaxTensorCount = 1u << 20;
+    // Minimum per-tensor header: name_len(4) + flag(1) + at least 4 bytes of metadata.
+    constexpr uint64_t kMinEntryBytes = sizeof(uint32_t) + sizeof(uint8_t) + sizeof(uint32_t);
+    uint64_t remaining_after_header = 0;
+    if (!get_remaining_bytes(f, file_size, remaining_after_header) ||
+        count > kMaxTensorCount ||
+        static_cast<uint64_t>(count) > remaining_after_header / kMinEntryBytes) {
+        std::fclose(f);
+        if (err) *err = "implausible tensor count";
+        return false;
+    }
+
     out.reserve(count);
     for (uint32_t i = 0; i < count; ++i) {
         QuantTensor t;
         uint32_t name_len = 0;
         if (!read_pod(f, name_len) || name_len > (1u << 20)) {
             if (err) *err = "bad tensor name length";
+            std::fclose(f);
+            return false;
+        }
+        uint64_t rem = 0;
+        if (!get_remaining_bytes(f, file_size, rem) || name_len > rem) {
+            if (err) *err = "truncated tensor name";
             std::fclose(f);
             return false;
         }
@@ -132,15 +187,33 @@ bool read_quant_model(const std::string& path, std::vector<QuantTensor>& out,
                 std::fclose(f);
                 return false;
             }
-            if (nblocks == 0 || nblocks > (1ull << 32)) {
-                if (err) *err = "implausible block count";
+            if (k == 0 || m == 0 || (k % static_cast<uint32_t>(Q8_0_BLOCK_SIZE)) != 0) {
+                if (err) *err = "invalid q8 dimensions (k, m must be > 0 and k % 32 == 0)";
+                std::fclose(f);
+                return false;
+            }
+            const uint64_t expected_blocks =
+                static_cast<uint64_t>(m) * static_cast<uint64_t>(k / static_cast<uint32_t>(Q8_0_BLOCK_SIZE));
+            if (nblocks == 0 || nblocks != expected_blocks || nblocks > (1ull << 32)) {
+                if (err) *err = "implausible or mismatched q8 block count";
+                std::fclose(f);
+                return false;
+            }
+            if (nblocks > std::numeric_limits<size_t>::max() / sizeof(block_q8_0)) {
+                if (err) *err = "q8 payload byte size overflow";
+                std::fclose(f);
+                return false;
+            }
+            const uint64_t payload_bytes = nblocks * sizeof(block_q8_0);
+            if (!get_remaining_bytes(f, file_size, rem) || payload_bytes > rem) {
+                if (err) *err = "truncated q8 payload";
                 std::fclose(f);
                 return false;
             }
             t.k = k;
             t.m = m;
             t.q8.resize(static_cast<size_t>(nblocks));
-            if (!read_all(f, t.q8.data(), nblocks * sizeof(block_q8_0))) {
+            if (!read_all(f, t.q8.data(), static_cast<size_t>(payload_bytes))) {
                 if (err) *err = "truncated q8 payload";
                 std::fclose(f);
                 return false;
@@ -153,12 +226,25 @@ bool read_quant_model(const std::string& path, std::vector<QuantTensor>& out,
                 return false;
             }
             t.shape.resize(ndim);
+            uint64_t shape_prod = 1;
             for (uint32_t d = 0; d < ndim; ++d) {
                 if (!read_pod(f, t.shape[d])) {
                     if (err) *err = "truncated shape";
                     std::fclose(f);
                     return false;
                 }
+                if (t.shape[d] <= 0) {
+                    if (err) *err = "non-positive dimension in fp32 shape";
+                    std::fclose(f);
+                    return false;
+                }
+                const uint64_t udim = static_cast<uint64_t>(t.shape[d]);
+                if (shape_prod > std::numeric_limits<uint64_t>::max() / udim) {
+                    if (err) *err = "fp32 shape product overflow";
+                    std::fclose(f);
+                    return false;
+                }
+                shape_prod *= udim;
             }
             uint64_t n = 0;
             if (!read_pod(f, n)) {
@@ -166,8 +252,24 @@ bool read_quant_model(const std::string& path, std::vector<QuantTensor>& out,
                 std::fclose(f);
                 return false;
             }
+            if (n != shape_prod) {
+                if (err) *err = "fp32 element count does not match shape product";
+                std::fclose(f);
+                return false;
+            }
+            if (n > std::numeric_limits<size_t>::max() / sizeof(float)) {
+                if (err) *err = "fp32 payload byte size overflow";
+                std::fclose(f);
+                return false;
+            }
+            const uint64_t payload_bytes = n * sizeof(float);
+            if (!get_remaining_bytes(f, file_size, rem) || payload_bytes > rem) {
+                if (err) *err = "truncated fp32 payload";
+                std::fclose(f);
+                return false;
+            }
             t.f32.resize(static_cast<size_t>(n));
-            if (!read_all(f, t.f32.data(), n * sizeof(float))) {
+            if (!read_all(f, t.f32.data(), static_cast<size_t>(payload_bytes))) {
                 if (err) *err = "truncated fp32 payload";
                 std::fclose(f);
                 return false;

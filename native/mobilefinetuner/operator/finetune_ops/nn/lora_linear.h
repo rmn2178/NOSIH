@@ -109,7 +109,10 @@ public:
     bool is_merged() const { return merged_; }
     //Q: Q8_0 state accessors
     bool is_quantized() const { return is_quantized_; }
-    const std::vector<block_q8_0>& quantized_weight() const { return quantized_weight_; }
+    const std::vector<block_q8_0>& quantized_weight() const {
+        static const std::vector<block_q8_0> kEmpty;
+        return quantized_weight_ ? *quantized_weight_ : kEmpty;
+    }
     int64_t quantized_numel() const { return quantized_numel_; }
     int64_t quantized_k() const { return q8_k_; }   // in_features
     int64_t quantized_m() const { return q8_m_; }   // out_features
@@ -147,7 +150,8 @@ private:
     bool training_ = true;
     mutable std::mt19937 dropout_rng_{42};
     // === 新增：Q8_0 量化相关成员 ===
-    std::vector<block_q8_0> quantized_weight_;   // 量化后的 block 数组
+    std::shared_ptr<std::vector<block_q8_0>> quantized_weight_ =
+        std::make_shared<std::vector<block_q8_0>>();  // 量化后的 block 数组（共享所有权防悬空）
     int64_t quantized_numel_ = 0;                // 原始元素个数（用于反量化）
     bool is_quantized_ = false;                  // 标记是否使用量化基础权重
     // Base weight shape, kept independently of W_ so the layer works after
@@ -155,7 +159,7 @@ private:
     int64_t q8_k_ = 0;
     int64_t q8_m_ = 0;
     // Pre-merge Q8_0 blocks, restored by unmerge_from_base().
-    std::vector<block_q8_0> merge_backup_q8_;
+    std::shared_ptr<std::vector<block_q8_0>> merge_backup_q8_;
 };
 
 }  // namespace ops

@@ -35,7 +35,9 @@ import com.nosih.engine.ui.components.rememberMikaLogoPainter
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.nosih.engine.ui.theme.MetallicSilver
 import com.nosih.engine.ui.theme.MikaTheme
+import com.nosih.engine.ui.theme.NeuralViolet
 import kotlinx.coroutines.flow.first
 import kotlin.math.PI
 import kotlin.math.cos
@@ -96,7 +98,7 @@ internal fun AppNebula(
         },
     ) {
         if (frame < 0) return@Canvas // 读一下 frame:每帧重画
-        drawNebula(sim, colors.isDark, logo)
+        drawNebula(sim, colors.isDark, colors.accent, logo)
     }
 }
 
@@ -220,7 +222,7 @@ private class NebulaSim(apps: List<NebulaApp>, promos: List<Promo>, private val 
     }?.node
 }
 
-private fun DrawScope.drawNebula(sim: NebulaSim, dark: Boolean, logo: Painter) {
+private fun DrawScope.drawNebula(sim: NebulaSim, dark: Boolean, accent: Color, logo: Painter) {
     val unit = 1.dp.toPx()
     val radius = min(size.width * 0.34f, size.height * 0.36f)
     val k = radius / (132 * unit) // demo 里 132dp 的球,其他尺寸按它等比缩放
@@ -233,8 +235,20 @@ private fun DrawScope.drawNebula(sim: NebulaSim, dark: Boolean, logo: Painter) {
     }.sortedBy { it.z }
     sim.spots = spots
 
-    // 底:一层很淡的紫晕;打开过的 App 把自己的颜色晕在身后
-    drawCircle(Brush.radialGradient(listOf(Color(0xFF786EFF).copy(alpha = if (dark) 0.10f else 0.07f), Color.Transparent), Offset(cx, cy), radius * 1.5f), radius * 1.5f, Offset(cx, cy))
+    // 底:神经紫与冰青交织的星云氛围光晕
+    drawCircle(
+        Brush.radialGradient(
+            listOf(
+                accent.copy(alpha = if (dark) 0.11f else 0.07f),
+                NeuralViolet.copy(alpha = if (dark) 0.09f else 0.06f),
+                Color.Transparent,
+            ),
+            Offset(cx, cy),
+            radius * 1.55f,
+        ),
+        radius * 1.55f,
+        Offset(cx, cy),
+    )
     spots.forEach { s ->
         val o = s.node.open
         if (o < 0.02f) return@forEach
@@ -250,8 +264,8 @@ private fun DrawScope.drawNebula(sim: NebulaSim, dark: Boolean, logo: Painter) {
         drawCircle(if (dark) Color.White.copy(alpha = a * 0.7f) else Color(0xFF5A5A6E).copy(alpha = a * 0.45f), st.r * unit * 0.8f, Offset(cx + x * radius, cy + y * radius))
     }
 
-    // 轨道细环
-    val ring = if (dark) Color.White.copy(alpha = 0.06f) else Color.Black.copy(alpha = 0.05f)
+    // 轨道细环:金属银与冰青微光
+    val ring = if (dark) MetallicSilver.copy(alpha = 0.10f) else accent.copy(alpha = 0.09f)
     listOf(1f, 1.28f).forEach { f ->
         val w = radius * f
         val h = w * sin(TILT) * 1.05f
@@ -261,7 +275,7 @@ private fun DrawScope.drawNebula(sim: NebulaSim, dark: Boolean, logo: Painter) {
     val iconBase = 38 * unit * k
     sim.iconBase = iconBase
     spots.filter { it.z < 0 }.forEach { drawNode(it, iconBase, unit, dark) }
-    drawCenter(cx, cy, k, unit, dark, sim.breath, logo)
+    drawCenter(cx, cy, k, unit, dark, accent, sim.breath, logo)
     sim.beam?.let { b -> spots.firstOrNull { it.node === b.node }?.let { drawBeam(cx, cy, it, b, unit) } }
     spots.filter { it.z >= 0 }.forEach { drawNode(it, iconBase, unit, dark) }
 }
@@ -319,17 +333,44 @@ private fun DrawScope.drawNode(s: Spot, base: Float, unit: Float, dark: Boolean)
     )
 }
 
-private fun DrawScope.drawCenter(cx: Float, cy: Float, k: Float, unit: Float, dark: Boolean, breath: Float, logo: Painter) {
+private fun DrawScope.drawCenter(cx: Float, cy: Float, k: Float, unit: Float, dark: Boolean, accent: Color, breath: Float, logo: Painter) {
     val b = (sin(breath) + 1) / 2
-    val halo = (80 + b * 10) * unit * k
-    drawCircle(Brush.radialGradient(listOf(if (dark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.06f), Color.Transparent), Offset(cx, cy), halo), halo, Offset(cx, cy))
+    val halo = (84 + b * 12) * unit * k
+    drawCircle(
+        Brush.radialGradient(
+            listOf(
+                accent.copy(alpha = if (dark) 0.18f else 0.10f),
+                NeuralViolet.copy(alpha = if (dark) 0.08f else 0.04f),
+                Color.Transparent,
+            ),
+            Offset(cx, cy),
+            halo,
+        ),
+        halo,
+        Offset(cx, cy),
+    )
     val s = 58 * unit * k
-    val shadow = s * 0.9f
-    drawCircle(Brush.radialGradient(listOf(Color.Black.copy(alpha = if (dark) 0.45f else 0.18f), Color.Transparent), Offset(cx, cy + 6 * unit), shadow), shadow, Offset(cx, cy + 6 * unit))
-    val shape = Path().apply { addRoundRect(RoundRect(cx - s / 2, cy - s / 2, cx + s / 2, cy + s / 2, CornerRadius(s * 0.29f))) }
+    val corner = s * 0.29f
+    val shadow = s * 0.92f
+    drawCircle(Brush.radialGradient(listOf(Color.Black.copy(alpha = if (dark) 0.55f else 0.18f), Color.Transparent), Offset(cx, cy + 6 * unit), shadow), shadow, Offset(cx, cy + 6 * unit))
+    val left = cx - s / 2
+    val top = cy - s / 2
+    val shape = Path().apply { addRoundRect(RoundRect(left, top, left + s, top + s, CornerRadius(corner))) }
     clipPath(shape) {
-        translate(cx - s / 2, cy - s / 2) { with(logo) { draw(Size(s, s)) } }
+        translate(left, top) { with(logo) { draw(Size(s, s)) } }
     }
+    val rimBrush = Brush.linearGradient(
+        colors = listOf(MetallicSilver, accent),
+        start = Offset(left, top),
+        end = Offset(left + s, top + s),
+    )
+    drawRoundRect(
+        brush = rimBrush,
+        topLeft = Offset(left, top),
+        size = Size(s, s),
+        cornerRadius = CornerRadius(corner),
+        style = Stroke(width = 1.8f * unit * k.coerceAtLeast(0.8f)),
+    )
 }
 
 private fun DrawScope.drawBeam(cx: Float, cy: Float, p: Spot, b: Beam, unit: Float) {

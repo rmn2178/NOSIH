@@ -37,7 +37,7 @@
     <string name="mcp_cli_install">1. Thiết lập máy tính của bạn</string>
     <string name="mcp_cli_install_sub">Gửi hướng dẫn cài đặt cho AI trên máy tính của bạn, hoặc tự làm theo trên máy tính.</string>
     <string name="mcp_copy_install">Sao chép hướng dẫn cài đặt</string>
-    <string name="mcp_cli_install_prompt">Làm theo https://github.com/wangzan101/Mika/blob/main/docs/agent-quickstart.en.md để kết nối máy tính này với NOSIH trên điện thoại của tôi: nếu hỗ trợ Skill thì cài Skill; nếu không nhưng chạy được lệnh thì cài NOSIH CLI; nếu cũng không thì thêm NOSIH làm máy chủ MCP theo mục MCP. Nếu điện thoại cắm cáp thì dùng ADB đã cấp quyền; nếu không thì dùng địa chỉ HTTP Wi-Fi/VPN riêng và tệp token riêng tư. Kiểm tra bằng connect (hoặc liệt kê công cụ MCP). Không gửi việc cho điện thoại và không dán token vào cuộc trò chuyện.</string>
+    <string name="mcp_cli_install_prompt">Làm theo https://github.com/rmn2178/nosih/blob/main/docs/agent-quickstart.en.md để kết nối máy tính này với NOSIH trên điện thoại của tôi: nếu hỗ trợ Skill thì cài Skill; nếu không nhưng chạy được lệnh thì cài NOSIH CLI; nếu cũng không thì thêm NOSIH làm máy chủ MCP theo mục MCP. Nếu điện thoại cắm cáp thì dùng ADB đã cấp quyền; nếu không thì dùng địa chỉ HTTP Wi-Fi/VPN riêng và tệp token riêng tư. Kiểm tra bằng connect (hoặc liệt kê công cụ MCP). Không gửi việc cho điện thoại và không dán token vào cuộc trò chuyện.</string>
     <string name="mcp_cli_connect">2. Kết nối điện thoại</string>
     <string name="mcp_cli_connect_sub">Chạy trên máy tính qua USB hoặc gỡ lỗi không dây đã ghép nối. connect kiểm chứng kết nối. Nếu chỉ có Skill, hãy yêu cầu agent chạy client đi kèm của nó.</string>
     <string name="mcp_copy_command">Sao chép lệnh</string>
@@ -48,7 +48,7 @@
     <string name="mcp_usb_client">3. Cấu hình client MCP của bạn</string>
     <string name="mcp_usb_client_sub">Lệnh khởi động in địa chỉ và token trên máy tính. Thêm chúng vào client của bạn và kiểm tra xem thời gian yêu cầu ở trên có cập nhật không.</string>
     <string name="mcp_copy_instructions">Sao chép hướng dẫn thiết lập</string>
-    <string name="mcp_usb_client_instructions">Thêm một máy chủ MCP Streamable HTTP tại http://127.0.0.1:%1$d/mcp trên máy tính này. Đặt header Authorization thành Bearer theo token do lệnh khởi động NOSIH in ra. Không in token trong cuộc trò chuyện. Kết nối hoặc làm mới danh sách công cụ và kiểm tra xem thời gian yêu cầu trên điện thoại có cập nhật không. Hướng dẫn: https://github.com/wangzan101/Mika/blob/main/docs/mcp.en.md</string>
+    <string name="mcp_usb_client_instructions">Thêm một máy chủ MCP Streamable HTTP tại http://127.0.0.1:%1$d/mcp trên máy tính này. Đặt header Authorization thành Bearer theo token do lệnh khởi động NOSIH in ra. Không in token trong cuộc trò chuyện. Kết nối hoặc làm mới danh sách công cụ và kiểm tra xem thời gian yêu cầu trên điện thoại có cập nhật không. Hướng dẫn: https://github.com/rmn2178/nosih/blob/main/docs/mcp.en.md</string>
     <string name="mcp_network_enable">Cho phép kết nối mạng này</string>
     <string name="mcp_network_enable_action">Bật truy cập mạng</string>
     <string name="mcp_network_address_step">1. Chọn một địa chỉ tới được</string>

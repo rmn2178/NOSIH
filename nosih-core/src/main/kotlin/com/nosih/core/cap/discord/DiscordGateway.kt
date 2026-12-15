@@ -11,7 +11,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
@@ -20,16 +19,14 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
-import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
@@ -65,7 +62,7 @@ class DiscordGateway(
         val token = DiscordApi.sanitizeToken(rawToken)
         val seq = AtomicReference<Int?>(resume.seq)
         var sessionId = resume.sessionId
-        var resumeUrl = resume.resumeGatewayUrl
+        var resumeUrl = resume.resumeGatewayUrl?.takeIf(::isSafeResumeGatewayUrl)
         val ackPending = AtomicBoolean(false)
         val frames = Channel<GatewayFrame>(Channel.UNLIMITED)
         val closed = CompletableDeferred<CloseOutcome>()
@@ -87,13 +84,13 @@ class DiscordGateway(
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                frames.close()
                 closed.complete(CloseOutcome(code, reason, null))
+                frames.close()
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                frames.close(t)
                 closed.complete(CloseOutcome(-1, t.message.orEmpty(), t))
+                frames.close(t)
             }
         }
 
@@ -104,6 +101,7 @@ class DiscordGateway(
         activeWs.set(ws)
 
         var heartbeatJob: Job? = null
+        var cancelled = false
         try {
             val scope = CoroutineScope(currentCoroutineContext())
             for (frame in frames) {
@@ -176,6 +174,7 @@ class DiscordGateway(
                                 val obj = frame.d as? JsonObject
                                 sessionId = (obj?.get("session_id") as? JsonPrimitive)?.contentOrNull
                                 resumeUrl = (obj?.get("resume_gateway_url") as? JsonPrimitive)?.contentOrNull
+                                    ?.takeIf(::isSafeResumeGatewayUrl)
                                 onEvent(Event.Connected(ResumeState(sessionId, resumeUrl, seq.get())))
                             }
 
@@ -196,15 +195,28 @@ class DiscordGateway(
                 }
             }
             val outcome = if (closed.isCompleted) closed.await() else CloseOutcome(1000, "", null)
-            when (outcome.code) {
-                4004 -> throw DiscordAuthException("Discord gateway authentication failed (4004)")
+            if (outcome.code in FATAL_CLOSE_CODES) {
+                val detail = when (outcome.code) {
+                    4004 -> "authentication failed"
+                    4010 -> "invalid shard"
+                    4011 -> "sharding required"
+                    4012 -> "invalid API version"
+                    4013 -> "invalid intents"
+                    4014 -> "disallowed intents"
+                    else -> "fatal close"
+                }
+                throw DiscordAuthException("Discord gateway $detail (${outcome.code})")
             }
             if (outcome.error != null && outcome.error !is CancellationException) {
                 throw outcome.error
             }
+        } catch (e: CancellationException) {
+            cancelled = true
+            activeWs.get()?.cancel()
+            throw e
         } finally {
             heartbeatJob?.cancel()
-            activeWs.get()?.close(1000, "Session ended")
+            if (!cancelled) activeWs.get()?.close(1000, "Session ended")
         }
         ResumeState(sessionId, resumeUrl, seq.get())
     }
@@ -250,6 +262,18 @@ class DiscordGateway(
         private const val OP_INVALID_SESSION = 9
         private const val OP_HELLO = 10
         private const val OP_HEARTBEAT_ACK = 11
+
+        val FATAL_CLOSE_CODES = setOf(4004, 4010, 4011, 4012, 4013, 4014)
+
+        internal fun isSafeResumeGatewayUrl(raw: String): Boolean {
+            val trimmed = raw.trim()
+            if (!trimmed.startsWith("wss://", ignoreCase = true)) return false
+            val parsed = ("https://" + trimmed.substring(6)).toHttpUrlOrNull() ?: return false
+            if (parsed.username.isNotEmpty() || parsed.password.isNotEmpty()) return false
+            val host = parsed.host.trimEnd('.').lowercase()
+            return host == "discord.gg" || host.endsWith(".discord.gg") ||
+                host == "discord.com" || host.endsWith(".discord.com")
+        }
 
         /**
          * 只要 DIRECT_MESSAGES(1 shl 12)。私信里的消息正文不受 MESSAGE_CONTENT 特权 intent 限制,

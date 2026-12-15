@@ -1,6 +1,7 @@
 package com.nosih.engine.ui.components
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -10,24 +11,43 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import com.nosih.engine.R
 import com.nosih.engine.settings.FeatureFlags
 import com.nosih.engine.ui.theme.LogoImage
+import com.nosih.engine.ui.theme.MetallicSilver
+import com.nosih.engine.ui.theme.MikaTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** Mika 的标志:圆角方块里的图标画。圆角默认按边长的 0.28(36dp 约 10,76dp 约 22)。用户换过 logo 就画用户的图。 */
+/** NOSIH 标志:圆角方块里的图标画，大尺寸徽章带金属银到冰青渐变描边。用户换过 logo 就画用户的图。 */
 @Composable
-fun MikaLogo(size: Dp, modifier: Modifier = Modifier, corner: Dp = size * 0.28f) {
+fun MikaLogo(
+    size: Dp,
+    modifier: Modifier = Modifier,
+    corner: Dp = size * 0.28f,
+    rimmed: Boolean = size >= 40.dp,
+) {
+    val shape = RoundedCornerShape(corner)
+    val c = MikaTheme.colors
+    val rimMod = if (rimmed) {
+        val rimBrush = Brush.linearGradient(
+            listOf(MetallicSilver, c.accent),
+        )
+        Modifier.border(1.5.dp, rimBrush, shape)
+    } else {
+        Modifier
+    }
     Image(
         rememberMikaLogoPainter(), contentDescription = null,
-        modifier.size(size).clip(RoundedCornerShape(corner)),
+        modifier.size(size).clip(shape).then(rimMod),
         contentScale = ContentScale.Crop,
     )
 }

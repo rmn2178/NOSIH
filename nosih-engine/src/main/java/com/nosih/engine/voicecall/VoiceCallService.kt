@@ -55,6 +55,14 @@ class VoiceCallService : Service() {
             pendingSession = null
             pending
         }
+        // 上一通通话已进入 Ended 但异步 detach() 尚未跑完时,清理旧句柄以便顺利接管新会话
+        val existing = session
+        if (existing != null && existing.state.value is VoiceCallState.Ended) {
+            raceJob?.cancel()
+            raceJob = null
+            session = null
+            synchronized(companionLock) { if (activeSession === existing) activeSession = null }
+        }
         if (call == null || session != null) {
             // 重复 start / 无待托管会话:若按 startForegroundService 拉起则先满足前台契约再退出,避免 ForegroundServiceDidNotStartInTimeException
             if (session == null) {

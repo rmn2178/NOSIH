@@ -34,9 +34,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withTimeoutOrNull
+import java.util.LinkedHashMap
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Execution safety mode for NOSIH background automation.
@@ -183,6 +183,16 @@ class HandoverActivityCounter {
         return Triple(elapsed, count, stoppedAt)
     }
 
+    /** Captures current handover metrics without stopping tracking (used while sibling takeovers remain active). */
+    fun snapshot(): Triple<Long, Int, String?> {
+        val elapsed = if (tracking && startedElapsedMs > 0L) {
+            (SystemClock.elapsedRealtime() - startedElapsedMs).coerceAtLeast(0L)
+        } else {
+            0L
+        }
+        return Triple(elapsed, inputEvents.get(), lastObservedScreen)
+    }
+
     fun currentDurationMs(): Long =
         if (!tracking || startedElapsedMs <= 0L) 0L
         else (SystemClock.elapsedRealtime() - startedElapsedMs).coerceAtLeast(0L)
@@ -207,8 +217,18 @@ class HumanTakeoverController(
 ) {
     private val appContext = context.applicationContext
     private val gateLock = Any()
-    private val confirmationGate = ConfirmationGate()
+    private val confirmationGates = HashMap<String, ConfirmationGate>()
+    private val pendingLock = Any()
+    private val pendingQueue = LinkedHashMap<String, PendingInteraction>()
+    private val approvalDeferreds = HashMap<String, CompletableDeferred<ConfirmChoice>>()
+    private val takeoverDeferreds = HashMap<String, CompletableDeferred<HandBack>>()
+    private val activeTakeoverIds = HashSet<String>()
     val handoverCounter = HandoverActivityCounter()
+
+    private fun gateForTask(taskId: String?): ConfirmationGate {
+        val key = taskId?.takeIf { it.isNotBlank() } ?: DEFAULT_TASK_ID
+        return confirmationGates.getOrPut(key) { ConfirmationGate() }
+    }
 
     private val _safetyMode = MutableStateFlow(
         when (actionPolicy.mode.value) {
@@ -221,11 +241,31 @@ class HumanTakeoverController(
     private val _pendingInteraction = MutableStateFlow<PendingInteraction?>(null)
     val pendingInteraction: StateFlow<PendingInteraction?> = _pendingInteraction.asStateFlow()
 
+    private val _pendingInteractions = MutableStateFlow<List<PendingInteraction>>(emptyList())
+    val pendingInteractions: StateFlow<List<PendingInteraction>> = _pendingInteractions.asStateFlow()
+
     private val _events = MutableSharedFlow<TakeoverEvent>(extraBufferCapacity = 32)
     val events: SharedFlow<TakeoverEvent> = _events.asSharedFlow()
 
-    private val pendingApprovalDeferred = AtomicReference<Pair<String, CompletableDeferred<ConfirmChoice>>?>(null)
-    private val pendingTakeoverDeferred = AtomicReference<Pair<String, CompletableDeferred<HandBack>>?>(null)
+    private fun publishHeadLocked() {
+        val snapshot = pendingQueue.values.toList()
+        _pendingInteractions.value = snapshot
+        _pendingInteraction.value = snapshot.firstOrNull()
+    }
+
+    /** Looks up a specific pending interaction by [requestId], or returns the queue head when null/blank. */
+    fun findPending(requestId: String?): PendingInteraction? = synchronized(pendingLock) {
+        if (!requestId.isNullOrBlank()) {
+            pendingQueue[requestId]
+        } else {
+            pendingQueue.values.firstOrNull()
+        }
+    }
+
+    /** Returns the first pending approval or takeover interaction belonging to [taskId]. */
+    fun findPendingForTask(taskId: String): PendingInteraction? = synchronized(pendingLock) {
+        pendingQueue.values.firstOrNull { it.taskId == taskId }
+    }
 
     init {
         activeController = this
@@ -243,10 +283,15 @@ class HumanTakeoverController(
         actionPolicy.setMode(policyMode)
     }
 
-    /** Resets per-task confirmation grants when a new task begins or finishes. */
-    fun resetForTask() {
+    /** Resets per-task confirmation grants scoped to [taskId] (or default scope when null). */
+    fun resetForTask(taskId: String? = null) {
         synchronized(gateLock) {
-            confirmationGate.reset()
+            val key = taskId?.takeIf { it.isNotBlank() }
+            if (key != null) {
+                confirmationGates.remove(key)?.reset()
+            } else {
+                confirmationGates[DEFAULT_TASK_ID]?.reset()
+            }
         }
     }
 
@@ -266,6 +311,7 @@ class HumanTakeoverController(
         triggeredFromUntrustedContent: Boolean = false,
         provenance: RunProvenance = RunProvenance(),
         stepIndex: Int = 0,
+        taskId: String? = null,
     ): SafetyEvaluation {
         val pkg = targetPackage?.trim().orEmpty()
         val combinedText = "$actionName $description $targetLabel $content".lowercase()
@@ -346,8 +392,9 @@ class HumanTakeoverController(
                 app = pkg.ifBlank { "com.nosih.ai" },
             )
             val alreadyPermitted = synchronized(gateLock) {
-                confirmationGate.allowsForTask(confirmationReq) ||
-                    confirmationGate.permits(
+                val gate = gateForTask(taskId)
+                gate.allowsForTask(confirmationReq) ||
+                    gate.permits(
                         hit = Irreversible(irrevAction, targetLabel.ifBlank { actionName }),
                         screen = screen,
                         step = stepIndex,
@@ -451,10 +498,11 @@ class HumanTakeoverController(
         timeoutMs: Long = DEFAULT_APPROVAL_TIMEOUT_MS,
     ): ConfirmChoice {
         synchronized(gateLock) {
-            if (confirmationGate.allowsForTask(request)) {
+            val gate = gateForTask(taskId)
+            if (gate.allowsForTask(request)) {
                 return ConfirmChoice.Task
             }
-            val declared = confirmationGate.declare(request, request.app, taskWide = allowTaskWide)
+            val declared = gate.declare(request, request.app, taskWide = allowTaskWide)
             if (declared == DeclareResult.Declined || declared == DeclareResult.Unsupported) {
                 return ConfirmChoice.Deny
             }
@@ -477,20 +525,25 @@ class HumanTakeoverController(
         )
 
         val deferred = CompletableDeferred<ConfirmChoice>()
-        val entry = requestId to deferred
-        pendingApprovalDeferred.getAndSet(entry)?.second?.complete(ConfirmChoice.Deny)
-        _pendingInteraction.value = pending
+        synchronized(pendingLock) {
+            approvalDeferreds[requestId] = deferred
+            pendingQueue[requestId] = pending
+            publishHeadLocked()
+        }
         _events.tryEmit(TakeoverEvent.Requested(pending))
 
         val choice = try {
             withTimeoutOrNull(timeoutMs) { deferred.await() } ?: ConfirmChoice.Deny
         } finally {
-            clearIfCurrent(requestId)
-            pendingApprovalDeferred.compareAndSet(entry, null)
+            synchronized(pendingLock) {
+                approvalDeferreds.remove(requestId)
+                pendingQueue.remove(requestId)
+                publishHeadLocked()
+            }
         }
 
         synchronized(gateLock) {
-            confirmationGate.decide(choice, stepIndex)
+            gateForTask(taskId).decide(choice, stepIndex)
         }
         _events.tryEmit(TakeoverEvent.ApprovalResolved(requestId, taskId, choice))
         return choice
@@ -531,19 +584,32 @@ class HumanTakeoverController(
         )
 
         val deferred = CompletableDeferred<HandBack>()
-        val entry = requestId to deferred
-        pendingTakeoverDeferred.getAndSet(entry)?.second?.complete(
-            HandBack(outcome = HandBackOutcome.aborted),
-        )
-        handoverCounter.start()
-        onTakeoverActiveChanged(true)
-        _pendingInteraction.value = pending
+        val becameActive = synchronized(pendingLock) {
+            takeoverDeferreds[requestId] = deferred
+            pendingQueue[requestId] = pending
+            val wasEmpty = activeTakeoverIds.isEmpty()
+            activeTakeoverIds.add(requestId)
+            publishHeadLocked()
+            wasEmpty
+        }
+        if (becameActive) {
+            handoverCounter.start()
+            onTakeoverActiveChanged(true)
+        }
         _events.tryEmit(TakeoverEvent.Requested(pending))
 
         val result = try {
             withTimeoutOrNull(timeoutMs) { deferred.await() }
                 ?: run {
-                    val (dur, count, stoppedAt) = handoverCounter.snapshotAndStop()
+                    val becameInactiveOnTimeout = synchronized(pendingLock) {
+                        activeTakeoverIds.remove(requestId)
+                        activeTakeoverIds.isEmpty()
+                    }
+                    val (dur, count, stoppedAt) = if (becameInactiveOnTimeout) {
+                        handoverCounter.snapshotAndStop()
+                    } else {
+                        handoverCounter.snapshot()
+                    }
                     HandBack(
                         outcome = HandBackOutcome.timeout,
                         durationMs = dur,
@@ -552,11 +618,17 @@ class HumanTakeoverController(
                     )
                 }
         } finally {
-            if (!deferred.isCompleted) {
+            val becameInactive = synchronized(pendingLock) {
+                takeoverDeferreds.remove(requestId)
+                pendingQueue.remove(requestId)
+                activeTakeoverIds.remove(requestId)
+                publishHeadLocked()
+                activeTakeoverIds.isEmpty()
+            }
+            if (!deferred.isCompleted && becameInactive) {
                 handoverCounter.snapshotAndStop()
             }
-            clearIfCurrent(requestId)
-            if (pendingTakeoverDeferred.compareAndSet(entry, null)) {
+            if (becameInactive) {
                 onTakeoverActiveChanged(false)
             }
         }
@@ -567,20 +639,28 @@ class HumanTakeoverController(
 
     /** Resolves an active [PendingInteraction.PendingApproval] from UI or notification actions. */
     fun submitApproval(requestId: String? = null, choice: ConfirmChoice): Boolean {
-        val pair = pendingApprovalDeferred.get() ?: return false
-        if (requestId != null && pair.first != requestId) return false
-        val completed = pair.second.complete(choice)
-        if (completed) {
-            clearIfCurrent(pair.first)
+        val target = synchronized(pendingLock) {
+            val id = requestId ?: pendingQueue.values
+                .firstOrNull { it is PendingInteraction.PendingApproval }
+                ?.requestId
+                ?: return false
+            val deferred = approvalDeferreds.remove(id) ?: return false
+            pendingQueue.remove(id)
+            publishHeadLocked()
+            deferred
         }
-        return completed
+        return target.complete(choice)
     }
 
     /** Marks that the user tapped "Open App for Human Takeover" so the UI transitions to active handover. */
     fun markUserOpenedTargetApp(requestId: String? = null) {
-        val current = _pendingInteraction.value as? PendingInteraction.PendingTakeover ?: return
-        if (requestId != null && current.requestId != requestId) return
-        _pendingInteraction.value = current.copy(userOpenedApp = true)
+        synchronized(pendingLock) {
+            val id = requestId ?: (pendingQueue.values.firstOrNull() as? PendingInteraction.PendingTakeover)?.requestId
+                ?: return
+            val current = pendingQueue[id] as? PendingInteraction.PendingTakeover ?: return
+            pendingQueue[id] = current.copy(userOpenedApp = true)
+            publishHeadLocked()
+        }
     }
 
     /** Completes an active takeover and hands execution control back to NOSIH. */
@@ -591,9 +671,22 @@ class HumanTakeoverController(
         stoppedAt: String? = null,
         outcome: HandBackOutcome = HandBackOutcome.complete,
     ): Boolean {
-        val pair = pendingTakeoverDeferred.get() ?: return false
-        if (requestId != null && pair.first != requestId) return false
-        val (durationMs, inputCount, observedStop) = handoverCounter.snapshotAndStop()
+        val (target, becameInactive) = synchronized(pendingLock) {
+            val id = requestId ?: pendingQueue.values
+                .firstOrNull { it is PendingInteraction.PendingTakeover }
+                ?.requestId
+                ?: return false
+            val deferred = takeoverDeferreds.remove(id) ?: return false
+            pendingQueue.remove(id)
+            activeTakeoverIds.remove(id)
+            publishHeadLocked()
+            deferred to activeTakeoverIds.isEmpty()
+        }
+        val (durationMs, inputCount, observedStop) = if (becameInactive) {
+            handoverCounter.snapshotAndStop()
+        } else {
+            handoverCounter.snapshot()
+        }
         val handBack = HandBack(
             outcome = outcome,
             userFinished = userFinished,
@@ -602,24 +695,24 @@ class HumanTakeoverController(
             stoppedAt = stoppedAt ?: observedStop,
             note = note?.trim()?.takeIf { it.isNotEmpty() },
         )
-        val completed = pair.second.complete(handBack)
-        if (completed) {
-            clearIfCurrent(pair.first)
-        }
-        return completed
+        return target.complete(handBack)
     }
 
-    /** Cancels or aborts any pending approval or takeover for a specific task. */
+    /** Cancels or aborts all pending approvals or takeovers belonging to [taskId]. */
     fun cancelForTask(taskId: String) {
-        val current = _pendingInteraction.value ?: return
-        if (current.taskId != taskId) return
-        when (current) {
-            is PendingInteraction.PendingApproval -> submitApproval(current.requestId, ConfirmChoice.Deny)
-            is PendingInteraction.PendingTakeover -> submitHandBack(
-                requestId = current.requestId,
-                outcome = HandBackOutcome.aborted,
-            )
+        val matching = synchronized(pendingLock) {
+            pendingQueue.values.filter { it.taskId == taskId }.toList()
         }
+        matching.forEach { interaction ->
+            when (interaction) {
+                is PendingInteraction.PendingApproval -> submitApproval(interaction.requestId, ConfirmChoice.Deny)
+                is PendingInteraction.PendingTakeover -> submitHandBack(
+                    requestId = interaction.requestId,
+                    outcome = HandBackOutcome.aborted,
+                )
+            }
+        }
+        resetForTask(taskId)
     }
 
     fun resolveAppLabel(packageName: String): String {
@@ -639,8 +732,9 @@ class HumanTakeoverController(
     }
 
     private fun clearIfCurrent(requestId: String) {
-        if (_pendingInteraction.value?.requestId == requestId) {
-            _pendingInteraction.value = null
+        synchronized(pendingLock) {
+            pendingQueue.remove(requestId)
+            publishHeadLocked()
         }
     }
 
@@ -678,6 +772,7 @@ class HumanTakeoverController(
     }
 
     companion object {
+        private const val DEFAULT_TASK_ID = "__default__"
         const val DEFAULT_APPROVAL_TIMEOUT_MS = 5 * 60_000L
         const val DEFAULT_TAKEOVER_TIMEOUT_MS = 10 * 60_000L
 

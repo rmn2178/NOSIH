@@ -28,7 +28,7 @@ enum class VoicePhase {
 
 /** Why listening ended without text, grouped the way the inline message words it. */
 enum class VoiceError {
-    NO_MATCH, NETWORK, BUSY, PERMISSION, LANGUAGE, AUDIO, UNAVAILABLE;
+    NO_MATCH, NETWORK, BUSY, PERMISSION, LANGUAGE, AUDIO, UNAVAILABLE, OFFLINE_PACK_REQUIRED;
 
     /** The one-line inline message. */
     val message: String
@@ -40,6 +40,10 @@ enum class VoiceError {
             LANGUAGE -> tr("This language isn't available for voice input", "이 언어는 음성 인식을 쓸 수 없어요")
             AUDIO -> tr("Couldn't use the microphone", "마이크를 쓸 수 없어요")
             UNAVAILABLE -> tr("Voice input isn't available on this device", "이 기기에서 음성 입력을 쓸 수 없어요")
+            OFFLINE_PACK_REQUIRED -> tr(
+                "Offline speech pack required",
+                "오프라인 음성 팩이 필요해요",
+            )
         }
 }
 
@@ -183,6 +187,9 @@ sealed interface VoiceEngine {
 
     /** No usable in-app recognizer: the old system speech dialog. */
     data object Dialog : VoiceEngine
+
+    /** Offline-only privacy mode is active and no on-device speech pack is available; refuse cloud fallback. */
+    data object OfflineUnavailable : VoiceEngine
 }
 
 /**
@@ -216,9 +223,9 @@ fun pickVoiceEngine(services: List<Pair<String, String>>, ownPackage: String, on
 }
 
 /**
- * Offline-first overload of [pickVoiceEngine]: when [preferOffline] is `true` and Android's on-device
- * speech recognizer is available, selects [VoiceEngine.OnDevice] directly so local ASR operates with
- * zero cloud audio upload in NOSIH `FULLY_OFFLINE` mode.
+ * Offline-strict overload of [pickVoiceEngine]: when [preferOffline] is `true` (NOSIH `FULLY_OFFLINE` mode),
+ * selects [VoiceEngine.OnDevice] if available and otherwise returns [VoiceEngine.OfflineUnavailable] so
+ * audio is never silently routed to cloud [VoiceEngine.Service] or [VoiceEngine.Dialog] recognizers.
  */
 fun pickVoiceEngine(
     services: List<Pair<String, String>>,
@@ -226,6 +233,8 @@ fun pickVoiceEngine(
     onDeviceAvailable: Boolean,
     preferOffline: Boolean,
 ): VoiceEngine {
-    if (preferOffline && onDeviceAvailable) return VoiceEngine.OnDevice
+    if (preferOffline) {
+        return if (onDeviceAvailable) VoiceEngine.OnDevice else VoiceEngine.OfflineUnavailable
+    }
     return pickVoiceEngine(services, ownPackage, onDeviceAvailable)
 }

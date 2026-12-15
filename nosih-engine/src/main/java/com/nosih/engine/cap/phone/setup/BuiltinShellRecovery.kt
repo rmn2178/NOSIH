@@ -14,6 +14,7 @@ import android.database.ContentObserver
 import android.os.Build
 import android.os.UserManager
 import android.provider.Settings
+import com.nosih.engine.ManifestPermissions
 import com.nosih.engine.cap.phone.a11y.ScreenAccessibility
 import com.nosih.core.device.shell.A11yLossRecord
 import com.nosih.core.device.shell.A11yObservation
@@ -64,9 +65,21 @@ class BuiltinShellRecovery(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var started = false
 
+    private val writeSecureDeclared: Boolean
+        get() = ManifestPermissions.hasDeclared(app, PermissionCommands.WRITE_SECURE_SETTINGS)
+
+    private val guardedRunner = ShellCommandRunner { command ->
+        if (!writeSecureDeclared && command.contains(PermissionCommands.WRITE_SECURE_SETTINGS)) {
+            if (command.contains("pm revoke")) "${PermissionCommands.EXIT_MARK}0"
+            else "permission not declared\n${PermissionCommands.EXIT_MARK}1"
+        } else {
+            runner.exec(command)
+        }
+    }
+
     val permissions: RecoveryPermissions by lazy {
         // 助手在运行(不论怎么起的)或配对过,命令就有路可走
-        RecoveryPermissions({ runner.takeIf { control.status.value == BuiltinShellStatus.Running || control.paired } }, settings, app.packageName,
+        RecoveryPermissions({ guardedRunner.takeIf { control.status.value == BuiltinShellStatus.Running || control.paired } }, settings, app.packageName,
             paused = NosihPause.get(app)::paused)
     }
 
@@ -83,7 +96,8 @@ class BuiltinShellRecovery(
     )
 
     private fun canWriteSecure() =
-        app.checkSelfPermission(PermissionCommands.WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED
+        writeSecureDeclared &&
+            app.checkSelfPermission(PermissionCommands.WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED
 
     /** 和 [RecoveryPermissions.restartAccessibility] 同样的步骤,只是由 App 自己写系统设置:没有就加上,有却没绑定就去掉再加回。 */
     private suspend fun restartDirectly(gapMs: Long): PermissionResult = withContext(Dispatchers.IO) {
@@ -206,7 +220,8 @@ class BuiltinShellRecovery(
         // 没配对过(助手是电脑经 USB 起的):NOSIH 自己起不来助手,不去动无线调试;
         // 用 root 启动、Shizuku 模式或 Shizuku 已就绪时,也不去动无线调试
         if (!control.paired || control.rootStart || control.shizukuStart || control.transport == ShellTransport.Shizuku) return null
-        val holds = app.checkSelfPermission(PermissionCommands.WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED
+        if (!writeSecureDeclared) return null
+        val holds = canWriteSecure()
         when (BootRestore.gate(Build.VERSION.SDK_INT, settings.consent.value, holds)) {
             BootRestore.Gate.Skip -> return null
             BootRestore.Gate.PermissionMissing -> return RestoreOutcome.PermissionMissing.also(settings::recordRestore)

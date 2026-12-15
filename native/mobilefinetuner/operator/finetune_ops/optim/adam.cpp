@@ -45,14 +45,14 @@ void adam_update_kernel(
     float one_minus_beta1,
     float beta2,
     float one_minus_beta2,
-    float weight_decay,
+    float lr_weight_decay,
     float step_size,
     float inv_bc2,
     float step_size_eff,
     float eps_eff,
     float eps) {
     (void)v_hat_data;
-    (void)weight_decay;
+    (void)lr_weight_decay;
     (void)step_size;
     (void)inv_bc2;
     (void)step_size_eff;
@@ -65,16 +65,16 @@ void adam_update_kernel(
     const float32x4_t v1mb1 = vdupq_n_f32(one_minus_beta1);
     const float32x4_t vb2 = vdupq_n_f32(beta2);
     const float32x4_t v1mb2 = vdupq_n_f32(one_minus_beta2);
-    [[maybe_unused]] const float32x4_t vwd = vdupq_n_f32(weight_decay);
+    [[maybe_unused]] const float32x4_t vlr_wd = vdupq_n_f32(lr_weight_decay);
     const float32x4_t vstep = vdupq_n_f32(HasAMSGrad ? step_size : step_size_eff);
     [[maybe_unused]] const float32x4_t vinv_bc2 = vdupq_n_f32(inv_bc2);
     const float32x4_t veps = vdupq_n_f32(HasAMSGrad ? eps : eps_eff);
 
     for (; j + 4 <= n; j += 4) {
-        const float32x4_t vp = vld1q_f32(param_data + j);
-        float32x4_t vg = vld1q_f32(grad_data + j);
+        float32x4_t vp = vld1q_f32(param_data + j);
+        const float32x4_t vg = vld1q_f32(grad_data + j);
         if constexpr (HasWeightDecay) {
-            vg = vfmaq_f32(vg, vwd, vp);
+            vp = vfmsq_f32(vp, vlr_wd, vp);
         }
         const float32x4_t vm = vfmaq_f32(vmulq_f32(vb1, vld1q_f32(m_data + j)), v1mb1, vg);
         const float32x4_t vv = vfmaq_f32(vmulq_f32(vb2, vld1q_f32(v_data + j)), v1mb2, vmulq_f32(vg, vg));
@@ -95,10 +95,10 @@ void adam_update_kernel(
     }
 #endif
     for (; j < n; ++j) {
-        const float p = param_data[j];
-        float g = grad_data[j];
+        float p = param_data[j];
+        const float g = grad_data[j];
         if constexpr (HasWeightDecay) {
-            g += weight_decay * p;
+            p -= lr_weight_decay * p;
         }
         const float m_val = beta1 * m_data[j] + one_minus_beta1 * g;
         const float v_val = beta2 * v_data[j] + one_minus_beta2 * g * g;
@@ -167,6 +167,7 @@ void Adam::step(const std::vector<TensorPtr>& parameters,
         const float beta2 = adam_config_.beta2;
         const float one_minus_beta2 = 1.0f - beta2;
         const float wd = adam_config_.weight_decay;
+        const float lr_wd = adam_config_.learning_rate * wd;
         const float eps = adam_config_.epsilon;
         const float bias_correction1 = std::max(compute_bias_correction1(state.step), 1e-12f);
         const float bias_correction2 = std::max(compute_bias_correction2(state.step), 1e-12f);
@@ -182,21 +183,21 @@ void Adam::step(const std::vector<TensorPtr>& parameters,
         if (has_wd) {
             if (has_amsgrad) {
                 adam_update_kernel<true, true>(param_data, grad_data, m_data, v_data, v_hat_data,
-                    numel, beta1, one_minus_beta1, beta2, one_minus_beta2, wd,
+                    numel, beta1, one_minus_beta1, beta2, one_minus_beta2, lr_wd,
                     step_size, inv_bc2, step_size_eff, eps_eff, eps);
             } else {
                 adam_update_kernel<true, false>(param_data, grad_data, m_data, v_data, v_hat_data,
-                    numel, beta1, one_minus_beta1, beta2, one_minus_beta2, wd,
+                    numel, beta1, one_minus_beta1, beta2, one_minus_beta2, lr_wd,
                     step_size, inv_bc2, step_size_eff, eps_eff, eps);
             }
         } else {
             if (has_amsgrad) {
                 adam_update_kernel<false, true>(param_data, grad_data, m_data, v_data, v_hat_data,
-                    numel, beta1, one_minus_beta1, beta2, one_minus_beta2, wd,
+                    numel, beta1, one_minus_beta1, beta2, one_minus_beta2, lr_wd,
                     step_size, inv_bc2, step_size_eff, eps_eff, eps);
             } else {
                 adam_update_kernel<false, false>(param_data, grad_data, m_data, v_data, v_hat_data,
-                    numel, beta1, one_minus_beta1, beta2, one_minus_beta2, wd,
+                    numel, beta1, one_minus_beta1, beta2, one_minus_beta2, lr_wd,
                     step_size, inv_bc2, step_size_eff, eps_eff, eps);
             }
         }

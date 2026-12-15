@@ -36,8 +36,14 @@ class NosihApp : NosihEngineApp() {
         }
         AppGraph.init(this)
         NosihRuntime.init(this)
-        com.nosih.understand.UnderstandScheduler.ensureSweep(this)
-        NightEvolutionScheduler.ensureNightly(this)
+        // Offload non-urgent WorkManager scheduling & startup sweeps to Dispatchers.IO.
+        val app = this
+        appScope.launch(Dispatchers.IO) {
+            runCatching { com.nosih.understand.UnderstandScheduler.ensureSweep(app) }
+                .onFailure { err -> Log.w(TAG, "Failed to schedule Understand sweep", err) }
+            runCatching { NightEvolutionScheduler.ensureNightly(app) }
+                .onFailure { err -> Log.w(TAG, "Failed to schedule Night Evolution", err) }
+        }
     }
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {

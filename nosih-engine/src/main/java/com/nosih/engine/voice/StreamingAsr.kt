@@ -1,6 +1,7 @@
 package com.nosih.engine.voice
 
 import com.nosih.core.model.ModelError
+import com.nosih.engine.nosih.NosihAgentBridge
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
@@ -34,7 +35,14 @@ import okio.ByteString.Companion.toByteString
  */
 internal val streamingAsrHttp: OkHttpClient = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS)
     .readTimeout(0, TimeUnit.MILLISECONDS).followRedirects(false).followSslRedirects(false)
-    .retryOnConnectionFailure(false).build()
+    .retryOnConnectionFailure(false)
+    .addInterceptor { chain ->
+        val url = chain.request().url.toString()
+        if (NosihAgentBridge.isExternalNetworkBlocked(url)) {
+            throw IOException("External network blocked in offline mode")
+        }
+        chain.proceed(chain.request())
+    }.build()
 
 /** 连好的识别 WebSocket:服务端消息进有界的 [incoming],连接断了就关上(异常断开时带着原因)。 */
 internal class AsrWebSocket<T>(val incoming: Channel<T>, private val socket: WebSocket) {
@@ -63,6 +71,9 @@ internal suspend fun <T> openAsrWebSocket(
     fromBytes: (ByteString) -> T,
     size: (T) -> Int,
 ): AsrWebSocket<T> {
+    if (NosihAgentBridge.isExternalNetworkBlocked(request.url.toString())) {
+        throw ModelError.Network(IOException("External network blocked in offline mode"))
+    }
     val ready = CompletableDeferred<Unit>()
     val messages = Channel<T>(capacity)
     val socket = client.newWebSocket(request, object : WebSocketListener() {

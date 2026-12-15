@@ -31,6 +31,7 @@ import com.nosih.understand.ParcelStage
 import com.nosih.today.TodaySummary
 import com.nosih.today.TodayTile
 import com.nosih.ui.theme.MonoStyle
+import com.nosih.ui.theme.nosihMetallicCard
 import com.nosih.ui.theme.pu
 
 /** What tapping a tile does: the parcel question, the digest screen, or an event's card conversation. */
@@ -206,13 +207,9 @@ private fun Tile(
     gap: Int = 6,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val c = pu
-    val shape = RoundedCornerShape(18.dp)
     Column(
         modifier
-            .clip(shape)
-            .background(c.surface)
-            .border(1.dp, c.line, shape)
+            .nosihMetallicCard(radius = 20.dp)
             .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClickLabel = clickLabel, onClick = onClick) else Modifier)
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(gap.dp),

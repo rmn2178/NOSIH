@@ -167,10 +167,11 @@ float GemmaLoRATrainer::finish_accumulation() {
         grads.push_back(param->grad());
     }
 
-    global_step_++;
-    float current_lr = get_lr(global_step_);
+    const int next_step = global_step_ + 1;
+    float current_lr = get_lr(next_step);
     optimizer_->set_learning_rate(current_lr);
     optimizer_->step(params, grads);
+    global_step_ = next_step;
     rss_opt_max_ = std::max(rss_opt_max_, current_rss_mb());
     for (const auto& param : params) {
         if (param->grad()) param->zero_grad();

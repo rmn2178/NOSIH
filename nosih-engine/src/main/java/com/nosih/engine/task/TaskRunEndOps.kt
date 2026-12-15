@@ -3,7 +3,6 @@ package com.nosih.engine.task
 import com.nosih.engine.diag.NosihLog
 import com.nosih.core.run.RunOrigin
 import com.nosih.core.trigger.TriggerWindowState
-import android.app.Service.STOP_FOREGROUND_REMOVE
 
 import com.nosih.engine.i18n.tr
 import android.app.Notification
@@ -90,22 +89,29 @@ internal fun TaskService.onRunEnded(run: TaskRun, store: ConversationStore) {
         val kept = keeper.page.value
         if (kept != null) {
             synchronized(notifyLock) {
-                enterForeground(ID_KEPT) { keptNotification(kept) }
+                if (enterForeground(ID_KEPT, onFailure = { Log.w(TAG, "enterForeground failed", it) }) { keptNotification(kept) }) {
+                    isForegrounded = true
+                }
+                foreground = null
                 getSystemService(NotificationManager::class.java)?.cancel(id(ID_PROGRESS, run))
             }
-            foreground = null
             taskState._busy.value = false
             return
         }
         if (workflowStarts.get() > 0) {
-            foreground = null
+            synchronized(notifyLock) {
+                foreground = null
+                keepForeground()
+            }
             taskState._busy.value = false
-            keepForeground()
             return
         }
-        stopForeground(STOP_FOREGROUND_REMOVE)
-        // 先取编号再放开:放开之后才到的新任务会带来更新的编号,这里的 stopSelf 就不会把它停掉
-        val id = lastStartId
+        val id = synchronized(notifyLock) {
+            foreground = null
+            leaveForeground()
+            // 先取编号再放开:放开之后才到的新任务会带来更新的编号,这里的 stopSelf 就不会把它停掉
+            lastStartId
+        }
         taskState._busy.value = false
         stopSelf(id)
         // 定时任务跑完、没别的任务、Mika 界面也不在前台:用户开了「跑完后退出」就退(闹钟照排,#962);条件检查派出了动作的等动作跑完
@@ -117,9 +123,12 @@ internal fun TaskService.onRunEnded(run: TaskRun, store: ConversationStore) {
     }
     // 先换成「正在准备」:放出来的任务可能正好接过前台,通知不能还写着排队
     started.forEach { it.dequeue() }
-    if (foreground === run) center.running().firstOrNull()?.let { next ->
-        foreground = next
-        startInForeground(next, progressNotification(next, next.state.value))
+    synchronized(notifyLock) {
+        if (foreground === run) {
+            val next = center.running().firstOrNull()
+            foreground = next
+            if (next != null) startInForeground(next, progressNotification(next, next.state.value))
+        }
     }
     synchronized(notifyLock) { getSystemService(NotificationManager::class.java).cancel(id(ID_PROGRESS, run)) }
     started.forEach {
@@ -150,17 +159,25 @@ private fun windowState(app: com.nosih.engine.NosihEngineApp, key: String?): Tri
  */
 internal fun TaskService.onKeptPage(page: com.nosih.engine.cap.web.KeptPage?) {
     val nm = getSystemService(NotificationManager::class.java)
-    synchronized(notifyLock) {
+    val stopId = synchronized(notifyLock) {
         val idle = center.runs().isEmpty()
         if (page != null) {
-            if (idle && foreground == null) enterForeground(ID_KEPT) { keptNotification(page) } else nm?.notify(ID_KEPT, keptNotification(page))
+            if (idle && foreground == null) {
+                if (enterForeground(ID_KEPT, onFailure = { Log.w(TAG, "enterForeground failed", it) }) { keptNotification(page) }) {
+                    isForegrounded = true
+                }
+            } else {
+                nm?.notify(ID_KEPT, keptNotification(page))
+            }
             return
         }
         nm.cancel(ID_KEPT)
         if (!idle || taskState._busy.value || workflowStarts.get() > 0) return
-        stopForeground(STOP_FOREGROUND_REMOVE)
-        stopSelf(lastStartId)
+        foreground = null
+        leaveForeground()
+        lastStartId
     }
+    stopSelf(stopId)
 }
 
 /** 留在后台的那一页的常驻通知:站点、离自动关还剩多久(倒计时),按钮「关闭网页」「打开对话」。 */

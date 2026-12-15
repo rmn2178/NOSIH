@@ -1,16 +1,19 @@
 package com.nosih.core.cap.mcp
 
 import com.nosih.core.model.oauth.Pkce
+import com.nosih.core.net.PublicAddressPolicy
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.FormBody
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -18,7 +21,10 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import java.io.IOException
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 /** OAuth 失败;消息只带错误类别/代码,不带令牌或响应正文。 */
 class McpOAuthException(message: String, cause: Throwable? = null) : Exception(message, cause)
@@ -63,40 +69,54 @@ data class McpOAuthTokens(
  * MCP 的 OAuth 2.1 客户端(RFC 9728 资源元数据 → RFC 8414 授权服务器元数据 → RFC 7591 动态注册 → PKCE 授权码)。
  *
  * 只做公开客户端:注册时 `token_endpoint_auth_method=none`,不保存密钥(个别服务器仍会给 client_secret,原样带上)。
- * 所有端点必须是 HTTPS;本机/私有地址的 HTTP 只在测试和 localhost 开发时接受。令牌只进内存/加密存储,不进日志。
+ * 所有端点必须是 HTTPS 且非回环;只有当 MCP server 地址本身就是回环时才允许回环端点。令牌只进内存/加密存储,不进日志。
  */
 class McpOAuth(
     private val http: OkHttpClient,
     private val now: () -> Long = System::currentTimeMillis,
 ) {
     private val json = Json { ignoreUnknownKeys = true }
+    private val publicDns = PublicAddressPolicy.guardedDns(http.dns, allowLoopback = false)
+    private val loopbackDns = PublicAddressPolicy.guardedDns(http.dns, allowLoopback = true)
     private val client = http.newBuilder()
         .callTimeout(20, java.util.concurrent.TimeUnit.SECONDS)
+        .dns(publicDns)
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .build()
+    private val loopbackClient = http.newBuilder()
+        .callTimeout(20, java.util.concurrent.TimeUnit.SECONDS)
+        .dns(loopbackDns)
         .followRedirects(false)
         .followSslRedirects(false)
         .build()
 
     /** 从 MCP server 地址发现授权服务器;没有资源元数据时退回 server 同源。 */
     suspend fun discover(serverUrl: HttpUrl): McpOAuthServer {
+        val allowLoopback = isLoopbackHost(serverUrl.host)
+        requireSafeEndpoint(serverUrl, allowLoopback)
         val resourceMetadata = fetchMetadata(
             listOfNotNull(
                 serverUrl.newBuilder().encodedPath("/.well-known/oauth-protected-resource").query(null).build(),
                 serverUrl.newBuilder().encodedPath("/.well-known/oauth-protected-resource" + serverUrl.encodedPath).query(null).build()
                     .takeIf { serverUrl.encodedPath.isNotEmpty() && serverUrl.encodedPath != "/" },
             ),
-        ) ?: probeResourceMetadata(serverUrl)
+            allowLoopback = allowLoopback,
+        ) ?: probeResourceMetadata(serverUrl, allowLoopback = allowLoopback)
         val authServer = (resourceMetadata?.get("authorization_servers") as? kotlinx.serialization.json.JsonArray)
             ?.firstOrNull()?.jsonPrimitive?.contentOrNull
             ?.toHttpUrlOrNull()
             ?: serverUrl.newBuilder().encodedPath("/").query(null).build()
-        val metadata = fetchMetadata(authServerMetadataUrls(authServer)) ?: throw McpOAuthException("oauth_server_metadata_missing")
+        val metadata = fetchMetadata(authServerMetadataUrls(authServer), allowLoopback = allowLoopback)
+            ?: throw McpOAuthException("oauth_server_metadata_missing")
         val authorization = metadata["authorization_endpoint"]?.jsonPrimitive?.contentOrNull?.toHttpUrlOrNull()
             ?: throw McpOAuthException("oauth_authorization_endpoint_missing")
         val token = metadata["token_endpoint"]?.jsonPrimitive?.contentOrNull?.toHttpUrlOrNull()
             ?: throw McpOAuthException("oauth_token_endpoint_missing")
-        requireSafeEndpoint(authorization)
-        requireSafeEndpoint(token)
-        val registration = metadata["registration_endpoint"]?.jsonPrimitive?.contentOrNull?.toHttpUrlOrNull()?.also(::requireSafeEndpoint)
+        requireSafeEndpoint(authorization, allowLoopback)
+        requireSafeEndpoint(token, allowLoopback)
+        val registration = metadata["registration_endpoint"]?.jsonPrimitive?.contentOrNull?.toHttpUrlOrNull()
+            ?.also { requireSafeEndpoint(it, allowLoopback) }
         val resource = (resourceMetadata?.get("resource") as? JsonPrimitive)?.contentOrNull?.toHttpUrlOrNull() ?: serverUrl
         val scopes = (resourceMetadata?.get("scopes_supported") as? kotlinx.serialization.json.JsonArray)
             ?.mapNotNull { it.jsonPrimitive.contentOrNull }
@@ -109,7 +129,8 @@ class McpOAuth(
     /** 动态注册公开客户端;redirect URI 用本机回调。 */
     suspend fun register(server: McpOAuthServer, redirectUri: String, clientName: String = "NOSIH"): McpOAuthRegistration {
         val endpoint = server.registrationEndpoint ?: throw McpOAuthException("oauth_registration_unsupported")
-        requireSafeEndpoint(endpoint)
+        val allowLoopback = server.resource?.let { isLoopbackHost(it.host) } ?: false
+        requireSafeEndpoint(endpoint, allowLoopback)
         val body = JsonObject(
             mapOf(
                 "client_name" to JsonPrimitive(clientName),
@@ -119,7 +140,7 @@ class McpOAuth(
                 "token_endpoint_auth_method" to JsonPrimitive("none"),
             ),
         )
-        val (status, text) = postJson(endpoint, body.toString(), "application/json")
+        val (status, text) = postJson(endpoint, body.toString(), "application/json", allowLoopback)
         if (status !in 200..299) throw McpOAuthException("oauth_registration_http_$status")
         val root = parseObject(text) ?: throw McpOAuthException("oauth_registration_invalid")
         val clientId = root["client_id"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
@@ -152,22 +173,27 @@ class McpOAuth(
         attempt: McpOAuthAttempt,
         resource: HttpUrl?,
     ): McpOAuthTokens {
+        val allowLoopback = (resource ?: server.resource)?.let { isLoopbackHost(it.host) } ?: false
+        requireSafeEndpoint(server.tokenEndpoint, allowLoopback)
         val form = FormBody.Builder()
             .add("grant_type", "authorization_code")
             .add("code", code)
             .add("redirect_uri", attempt.redirectUri)
             .add("client_id", registration.clientId)
+            .apply { registration.clientSecret?.let { add("client_secret", it) } }
             .add("code_verifier", attempt.verifier)
             .apply { resource?.let { add("resource", it.toString()) } }
             .build()
-        return readTokens(postForm(server.tokenEndpoint, form), registration, server.tokenEndpoint, resource)
+        return readTokens(postForm(server.tokenEndpoint, form, allowLoopback), registration, server.tokenEndpoint, resource)
     }
 
     /** 用 refresh token 换新 access token;服务器没给新 refresh token 时沿用旧的。 */
-    suspend fun refresh(tokens: McpOAuthTokens): McpOAuthTokens {
+    suspend fun refresh(tokens: McpOAuthTokens, allowLoopback: Boolean = false): McpOAuthTokens {
         val refresh = tokens.refreshToken?.takeIf { it.isNotBlank() } ?: throw McpOAuthException("oauth_refresh_missing")
-        val endpoint = tokens.tokenEndpoint.toHttpUrlOrNull()?.also(::requireSafeEndpoint)
+        val endpoint = tokens.tokenEndpoint.toHttpUrlOrNull()
             ?: throw McpOAuthException("oauth_token_endpoint_invalid")
+        val loopbackAllowed = allowLoopback || (tokens.resource?.toHttpUrlOrNull()?.let { isLoopbackHost(it.host) } ?: false)
+        requireSafeEndpoint(endpoint, loopbackAllowed)
         val form = FormBody.Builder()
             .add("grant_type", "refresh_token")
             .add("refresh_token", refresh)
@@ -176,7 +202,7 @@ class McpOAuth(
             .apply { tokens.resource?.let { add("resource", it) } }
             .build()
         val registration = McpOAuthRegistration(tokens.clientId, tokens.clientSecret)
-        val next = readTokens(postForm(endpoint, form), registration, endpoint, tokens.resource?.toHttpUrlOrNull())
+        val next = readTokens(postForm(endpoint, form, loopbackAllowed), registration, endpoint, tokens.resource?.toHttpUrlOrNull())
         return next.copy(refreshToken = next.refreshToken ?: refresh)
     }
 
@@ -238,13 +264,11 @@ class McpOAuth(
         )
     }
 
-    private suspend fun fetchMetadata(urls: List<HttpUrl>): JsonObject? {
+    private suspend fun fetchMetadata(urls: List<HttpUrl>, allowLoopback: Boolean): JsonObject? {
         for (url in urls) {
-            if (url.isHttps) Unit
-            else if (isLoopbackHost(url.host)) Unit
-            else throw McpOAuthException("oauth_insecure_endpoint")
+            requireSafeEndpoint(url, allowLoopback)
             val response = try {
-                get(url)
+                get(url, allowLoopback)
             } catch (e: IOException) {
                 continue
             }
@@ -255,11 +279,12 @@ class McpOAuth(
     }
 
     /** 资源元数据不在 well-known 时,按 MCP 规范从 401 的 WWW-Authenticate 里找 `resource_metadata`。 */
-    private suspend fun probeResourceMetadata(serverUrl: HttpUrl): JsonObject? {
+    private suspend fun probeResourceMetadata(serverUrl: HttpUrl, allowLoopback: Boolean): JsonObject? {
         val response = try {
             executeRaw(
                 Request.Builder().url(serverUrl)
                     .header("Accept", "application/json, text/event-stream").get().build(),
+                allowLoopback,
             )
         } catch (e: IOException) {
             return null
@@ -268,29 +293,92 @@ class McpOAuth(
         val header = response.headers["WWW-Authenticate"] ?: return null
         val match = Regex("""resource_metadata=(?:"([^"]+)"|([^,\s]+))""").find(header) ?: return null
         val url = (match.groupValues[1].ifEmpty { match.groupValues[2] }).toHttpUrlOrNull() ?: return null
-        return fetchMetadata(listOf(url))
+        return fetchMetadata(listOf(url), allowLoopback = allowLoopback)
     }
 
-    private fun requireSafeEndpoint(url: HttpUrl) {
-        if (url.isHttps || isLoopbackHost(url.host)) return
+    private fun requireSafeEndpoint(url: HttpUrl, allowLoopback: Boolean) {
+        if (url.username.isNotEmpty() || url.password.isNotEmpty()) {
+            throw McpOAuthException("oauth_insecure_endpoint")
+        }
+        if (PublicAddressPolicy.refusal(url.toString(), allowLoopback) != null ||
+            PublicAddressPolicy.blockedHost(url.host, allowLoopback)
+        ) {
+            throw McpOAuthException("oauth_insecure_endpoint")
+        }
+        if (isLoopbackHost(url.host)) {
+            if (allowLoopback && (url.isHttps || url.scheme == "http")) return
+            throw McpOAuthException("oauth_insecure_endpoint")
+        }
+        if (url.isHttps) return
         throw McpOAuthException("oauth_insecure_endpoint")
     }
 
-    private suspend fun get(url: HttpUrl): OAuthHttp = executeRaw(
+    private suspend fun get(url: HttpUrl, allowLoopback: Boolean): OAuthHttp = executeRaw(
         Request.Builder().url(url).header("Accept", "application/json").get().build(),
+        allowLoopback,
     )
 
-    private suspend fun postForm(url: HttpUrl, form: FormBody): OAuthHttp = executeRaw(
+    private suspend fun postForm(url: HttpUrl, form: FormBody, allowLoopback: Boolean): OAuthHttp = executeRaw(
         Request.Builder().url(url).header("Accept", "application/json").post(form).build(),
+        allowLoopback,
     )
 
-    private suspend fun postJson(url: HttpUrl, body: String, type: String): OAuthHttp = executeRaw(
+    private suspend fun postJson(url: HttpUrl, body: String, type: String, allowLoopback: Boolean): OAuthHttp = executeRaw(
         Request.Builder().url(url).header("Accept", "application/json")
             .post(body.toRequestBody(type.toMediaType())).build(),
+        allowLoopback,
     )
 
-    private suspend fun executeRaw(request: Request): OAuthHttp = withContext(Dispatchers.IO) {
-        client.newCall(request).execute().use { OAuthHttp(it.code, it.body?.string().orEmpty(), it.headers) }
+    private suspend fun executeRaw(request: Request, allowLoopback: Boolean): OAuthHttp {
+        val targetClient = if (allowLoopback) loopbackClient else client
+        val targetDns = if (allowLoopback) loopbackDns else publicDns
+        try {
+            withContext(Dispatchers.IO) {
+                PublicAddressPolicy.preValidateIfProxied(targetClient, request.url, targetDns)
+            }
+        } catch (e: PublicAddressPolicy.BlockedAddress) {
+            throw McpOAuthException("oauth_insecure_endpoint", e)
+        }
+        val call = targetClient.newCall(request)
+        return try {
+            suspendCancellableCoroutine { cont ->
+                cont.invokeOnCancellation { call.cancel() }
+                call.enqueue(object : Callback {
+                    override fun onFailure(call: Call, e: IOException) {
+                        if (cont.isActive) cont.resumeWithException(e)
+                    }
+
+                    override fun onResponse(call: Call, response: Response) {
+                        if (!cont.isActive) {
+                            response.close()
+                            return
+                        }
+                        val result = try {
+                            response.use { res ->
+                                val body = res.body
+                                val text = if (body == null) {
+                                    ""
+                                } else {
+                                    val source = body.source()
+                                    if (source.request(MAX_RESPONSE_BYTES + 1)) {
+                                        throw McpOAuthException("oauth_response_too_large")
+                                    }
+                                    val charset = body.contentType()?.charset(Charsets.UTF_8) ?: Charsets.UTF_8
+                                    source.readString(charset)
+                                }
+                                OAuthHttp(res.code, text, res.headers)
+                            }
+                        } catch (e: Exception) {
+                            if (cont.isActive) cont.resumeWithException(e)
+                            return
+                        }
+                        if (cont.isActive) cont.resume(result)
+                    }
+                })
+            }
+        } catch (e: PublicAddressPolicy.BlockedAddress) {
+            throw McpOAuthException("oauth_insecure_endpoint", e)
+        }
     }
 
     private data class OAuthHttp(val code: Int, val body: String, val headers: okhttp3.Headers)
@@ -298,7 +386,9 @@ class McpOAuth(
     private fun parseObject(text: String): JsonObject? =
         runCatching { json.parseToJsonElement(text) as? JsonObject }.getOrNull()
 
-    private fun isLoopbackHost(host: String): Boolean =
-        host == "localhost" || host == "127.0.0.1" || host == "::1" || host == "[::1]"
+    private fun isLoopbackHost(host: String): Boolean = PublicAddressPolicy.isLoopbackHost(host)
 
+    companion object {
+        const val MAX_RESPONSE_BYTES = 1L shl 20
+    }
 }

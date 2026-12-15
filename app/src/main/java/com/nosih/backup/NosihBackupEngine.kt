@@ -6,8 +6,10 @@ package com.nosih.backup
 import android.content.Context
 import android.os.Build
 import com.nosih.core.workspace.AtomicFiles
+import com.nosih.kg.KgNode
 import com.nosih.kg.KgNodeType
 import com.nosih.kg.SqliteKnowledgeGraphStore
+import com.nosih.privacy.EncryptedStorageCodec
 import com.nosih.privacy.PrivacyGuardian
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -72,6 +74,7 @@ data class NosihBackupManifest(
 
 @Serializable
 private data class ExportedKgNode(
+    val canonicalKey: String = "",
     val label: String,
     val nodeType: String,
     val summary: String,
@@ -82,11 +85,19 @@ private data class ExportedKgNode(
 
 @Serializable
 private data class ExportedKgEdge(
+    val fromKey: String = "",
+    val toKey: String = "",
     val fromLabel: String,
     val toLabel: String,
     val relation: String,
     val weight: Float,
     val updatedAtMs: Long,
+)
+
+@Serializable
+private data class PortableEncryptedFileEnvelope(
+    val version: Int = 1,
+    val encryptedPayload: String,
 )
 
 @Serializable
@@ -180,17 +191,20 @@ class NosihBackupEngine(
     private val deviceLabel: String = "${Build.MANUFACTURER} ${Build.MODEL}".trim().ifBlank { "Android" },
     private val kdfIterations: Int = NosihBackupManifest.DEFAULT_KDF_ITERATIONS,
     private val clock: () -> Long = System::currentTimeMillis,
+    private val storageCodec: EncryptedStorageCodec? = null,
 ) {
     constructor(
         context: Context,
         knowledgeGraphStore: SqliteKnowledgeGraphStore? = null,
         privacyGuardian: PrivacyGuardian? = null,
         appVersion: String = "2.0.0-nosih",
+        storageCodec: EncryptedStorageCodec = EncryptedStorageCodec(),
     ) : this(
         filesDir = context.filesDir,
         knowledgeGraphStore = knowledgeGraphStore,
         privacyGuardian = privacyGuardian,
         appVersion = appVersion,
+        storageCodec = storageCodec,
     )
 
     private val nosihRoot: File get() = File(filesDir, "nosih")
@@ -224,15 +238,16 @@ class NosihBackupEngine(
             stagedEntries[PRIVACY_RULES_ENTRY] = BackupCategory.PRIVACY_RULES to bytes
         }
 
-        // 3. Collect local NOSIH files by category
-        collectDirectory(File(nosihRoot, "learn/skills"), "files/nosih/learn/skills", BackupCategory.SKILLS, stagedEntries)
+        // 3. Collect local NOSIH files by category (decrypting hardware-bound Keystore ciphertexts into portable plaintext)
+        collectDirectory(File(nosihRoot, "learn/skills"), "files/nosih/learn/skills", BackupCategory.SKILLS, stagedEntries, unwrapHardwareEncryption = true)
         collectSingleFile(File(nosihRoot, "learned_skills.json"), "files/nosih/learned_skills.json", BackupCategory.SKILLS, stagedEntries)
-        collectDirectory(File(nosihRoot, "learn/routes"), "files/nosih/learn/routes", BackupCategory.ROUTES, stagedEntries)
-        collectDirectory(File(nosihRoot, "learn/screen_maps"), "files/nosih/learn/screen_maps", BackupCategory.SCREEN_MAPS, stagedEntries)
-        collectDirectory(File(nosihRoot, "learn/app_knowledge"), "files/nosih/learn/app_knowledge", BackupCategory.APP_KNOWLEDGE, stagedEntries)
-        collectDirectory(File(nosihRoot, "learn/proactive"), "files/nosih/learn/proactive", BackupCategory.PROACTIVE, stagedEntries)
-        collectSingleFile(File(nosihRoot, "triggers.enc.json"), "files/nosih/triggers.enc.json", BackupCategory.TRIGGERS, stagedEntries)
-        collectSingleFile(File(nosihRoot, "task_checkpoints.enc.json"), "files/nosih/task_checkpoints.enc.json", BackupCategory.TRIGGERS, stagedEntries)
+        collectDirectory(File(nosihRoot, "learn/routes"), "files/nosih/learn/routes", BackupCategory.ROUTES, stagedEntries, unwrapHardwareEncryption = true)
+        collectHardwareEncryptedFile(File(nosihRoot, "learn/teach_session.json"), "files/nosih/learn/teach_session.json", BackupCategory.ROUTES, stagedEntries)
+        collectDirectory(File(nosihRoot, "learn/screen_maps"), "files/nosih/learn/screen_maps", BackupCategory.SCREEN_MAPS, stagedEntries, unwrapHardwareEncryption = true)
+        collectDirectory(File(nosihRoot, "learn/app_knowledge"), "files/nosih/learn/app_knowledge", BackupCategory.APP_KNOWLEDGE, stagedEntries, unwrapHardwareEncryption = true)
+        collectDirectory(File(nosihRoot, "learn/proactive"), "files/nosih/learn/proactive", BackupCategory.PROACTIVE, stagedEntries, unwrapHardwareEncryption = true)
+        collectHardwareEncryptedFile(File(nosihRoot, "triggers.enc.json"), "files/nosih/triggers.enc.json", BackupCategory.TRIGGERS, stagedEntries)
+        collectHardwareEncryptedFile(File(nosihRoot, "task_checkpoints.enc.json"), "files/nosih/task_checkpoints.enc.json", BackupCategory.TRIGGERS, stagedEntries)
         collectDirectory(File(nosihRoot, "triggers"), "files/nosih/triggers", BackupCategory.TRIGGERS, stagedEntries)
         collectDirectory(File(nosihRoot, "schedules"), "files/nosih/schedules", BackupCategory.TRIGGERS, stagedEntries)
         collectSingleFile(File(nosihRoot, "privacy_rules.json"), "files/nosih/privacy_rules.json", BackupCategory.PRIVACY_RULES, stagedEntries)
@@ -424,8 +439,13 @@ class NosihBackupEngine(
                 if (!destination.path.startsWith(canonicalFilesRoot.path + File.separator)) {
                     throw NosihBackupException("Path traversal attempt rejected: ${entry.path}")
                 }
-                val bytes = extracted[entry.path]
+                val rawBytes = extracted[entry.path]
                     ?: throw NosihBackupException("Missing verified payload: ${entry.path}")
+                val bytes = when {
+                    entry.path in ENVELOPE_ENCRYPTED_ENTRY_PATHS -> rewrapHardwareEncryptedEnvelopeBytes(rawBytes)
+                    isRawEncryptedLearnEntryPath(entry.path) -> rewrapRawHardwareEncryptedBytes(rawBytes)
+                    else -> rawBytes
+                }
 
                 val backupCopy = if (destination.isFile) {
                     val saved = File(rollbackDir, relativePath)
@@ -448,8 +468,12 @@ class NosihBackupEngine(
                 filesRestored += 1
             }
 
-            val (kgNodes, kgEdges) = restoreKnowledgeGraphSnapshot(extracted[KG_EXPORT_ENTRY])
-            val privacyRules = restorePrivacyRulesSnapshot(extracted[PRIVACY_RULES_ENTRY])
+            val (kgResult, privacyRules) = runInSharedDbTransaction {
+                val kgRestored = restoreKnowledgeGraphSnapshot(extracted[KG_EXPORT_ENTRY])
+                val rulesRestored = restorePrivacyRulesSnapshot(extracted[PRIVACY_RULES_ENTRY])
+                kgRestored to rulesRestored
+            }
+            val (kgNodes, kgEdges) = kgResult
             rollbackDir.deleteRecursively()
 
             return NosihRestoreResult(
@@ -503,9 +527,20 @@ class NosihBackupEngine(
 
     private fun exportKnowledgeGraphSnapshot(nowMs: Long): ByteArray? {
         val kg = knowledgeGraphStore ?: return null
-        val nodes = kg.listAllNodes(limit = 5000)
+        val nodes = ArrayList<KgNode>()
+        var offset = 0
+        while (true) {
+            val page = kg.listNodesPage(limit = KG_EXPORT_PAGE_SIZE, offset = offset)
+            if (page.isEmpty()) break
+            nodes += page
+            if (page.size < KG_EXPORT_PAGE_SIZE) break
+            offset += page.size
+        }
         val exportedNodes = nodes.map { node ->
             ExportedKgNode(
+                canonicalKey = node.canonicalKey.ifBlank {
+                    SqliteKnowledgeGraphStore.canonicalKey(node.label, node.nodeType)
+                },
                 label = node.label,
                 nodeType = node.nodeType.name,
                 summary = node.summary,
@@ -516,20 +551,29 @@ class NosihBackupEngine(
         }
         val edgeKeys = HashSet<String>()
         val exportedEdges = ArrayList<ExportedKgEdge>()
-        for (node in nodes) {
-            for (edgeView in kg.edgesForNode(node.id)) {
+        var edgeOffset = 0
+        while (true) {
+            val edgePage = kg.listEdgesPage(limit = KG_EXPORT_PAGE_SIZE, offset = edgeOffset)
+            if (edgePage.isEmpty()) break
+            for (edgeView in edgePage) {
                 val relation = edgeView.edge.relation
-                val key = "${edgeView.fromLabel}|$relation|${edgeView.toLabel}"
+                val fromKey = SqliteKnowledgeGraphStore.canonicalKey(edgeView.fromLabel, edgeView.fromType)
+                val toKey = SqliteKnowledgeGraphStore.canonicalKey(edgeView.toLabel, edgeView.toType)
+                val key = "$fromKey|$relation|$toKey"
                 if (edgeKeys.add(key)) {
                     exportedEdges += ExportedKgEdge(
+                        fromKey = fromKey,
+                        toKey = toKey,
                         fromLabel = edgeView.fromLabel,
                         toLabel = edgeView.toLabel,
                         relation = relation,
                         weight = edgeView.edge.weight,
-                        updatedAtMs = nowMs,
+                        updatedAtMs = edgeView.edge.updatedAt,
                     )
                 }
             }
+            if (edgePage.size < KG_EXPORT_PAGE_SIZE) break
+            edgeOffset += edgePage.size
         }
         val snapshot = ExportedKnowledgeGraphSnapshot(
             exportedAtMs = nowMs,
@@ -546,35 +590,47 @@ class NosihBackupEngine(
             ExportedKnowledgeGraphSnapshot.serializer(),
             bytes.toString(Charsets.UTF_8),
         )
-        val idByLabel = HashMap<String, Long>()
-        var nodeCount = 0
-        for (node in snapshot.nodes) {
-            val type = runCatching { KgNodeType.valueOf(node.nodeType) }.getOrDefault(KgNodeType.TOPIC)
-            val id = kg.upsertNode(
-                label = node.label,
-                nodeType = type,
-                summary = node.summary,
-                sourceTag = node.sourceTag,
-                strengthBoost = node.strength.coerceIn(0.05f, 1.0f),
-                nowMs = node.updatedAtMs,
-            )
-            idByLabel[node.label] = id
-            nodeCount += 1
+        return kg.runInTransaction {
+            val idByCanonicalKey = HashMap<String, Long>()
+            val idByLabel = HashMap<String, Long>()
+            var nodeCount = 0
+            for (node in snapshot.nodes) {
+                val type = runCatching { KgNodeType.valueOf(node.nodeType) }.getOrDefault(KgNodeType.TOPIC)
+                val key = node.canonicalKey.ifBlank {
+                    SqliteKnowledgeGraphStore.canonicalKey(node.label, type)
+                }
+                val id = kg.restoreNodeSnapshot(
+                    canonicalKey = key,
+                    label = node.label,
+                    nodeType = type,
+                    summary = node.summary,
+                    sourceTag = node.sourceTag,
+                    strength = node.strength,
+                    updatedAtMs = node.updatedAtMs,
+                )
+                idByCanonicalKey[key] = id
+                idByLabel[node.label] = id
+                nodeCount += 1
+            }
+            var edgeCount = 0
+            for (edge in snapshot.edges) {
+                val fromId = edge.fromKey.takeIf { it.isNotBlank() }?.let { idByCanonicalKey[it] }
+                    ?: idByLabel[edge.fromLabel]
+                    ?: continue
+                val toId = edge.toKey.takeIf { it.isNotBlank() }?.let { idByCanonicalKey[it] }
+                    ?: idByLabel[edge.toLabel]
+                    ?: continue
+                kg.restoreEdgeSnapshot(
+                    fromNodeId = fromId,
+                    toNodeId = toId,
+                    relation = edge.relation,
+                    weight = edge.weight,
+                    updatedAtMs = edge.updatedAtMs,
+                )
+                edgeCount += 1
+            }
+            nodeCount to edgeCount
         }
-        var edgeCount = 0
-        for (edge in snapshot.edges) {
-            val fromId = idByLabel[edge.fromLabel] ?: continue
-            val toId = idByLabel[edge.toLabel] ?: continue
-            kg.upsertEdge(
-                fromNodeId = fromId,
-                toNodeId = toId,
-                relation = edge.relation,
-                weightBoost = edge.weight.coerceIn(0.05f, 1.0f),
-                nowMs = edge.updatedAtMs,
-            )
-            edgeCount += 1
-        }
-        return nodeCount to edgeCount
     }
 
     private fun exportPrivacyRulesSnapshot(nowMs: Long): ByteArray? {
@@ -599,18 +655,126 @@ class NosihBackupEngine(
             ExportedPrivacyRulesSnapshot.serializer(),
             bytes.toString(Charsets.UTF_8),
         )
-        var restored = 0
-        for (rule in snapshot.rules) {
-            guardian.setAppRule(
-                packageName = rule.packageName,
-                allowReadContext = rule.allowReadContext,
-                allowUiControl = rule.allowUiControl,
-                allowNightLearning = rule.allowNightLearning,
-                nowMs = rule.updatedAtMs,
-            )
-            restored += 1
+        return guardian.runInTransaction {
+            var restored = 0
+            for (rule in snapshot.rules) {
+                guardian.setAppRule(
+                    packageName = rule.packageName,
+                    allowReadContext = rule.allowReadContext,
+                    allowUiControl = rule.allowUiControl,
+                    allowNightLearning = rule.allowNightLearning,
+                    nowMs = rule.updatedAtMs,
+                )
+                restored += 1
+            }
+            restored
         }
-        return restored
+    }
+
+    /**
+     * Executes KG and PrivacyGuardian snapshot restores inside a single outer SQLite transaction
+     * so any failure in PrivacyGuardian rolls back KG changes cleanly too.
+     */
+    private fun <T> runInSharedDbTransaction(block: () -> T): T {
+        val kg = knowledgeGraphStore
+        val guardian = privacyGuardian
+        return when {
+            kg != null && guardian != null -> kg.runInTransaction { guardian.runInTransaction(block) }
+            kg != null -> kg.runInTransaction(block)
+            guardian != null -> guardian.runInTransaction(block)
+            else -> block()
+        }
+    }
+
+    /**
+     * Unwraps AndroidKeyStore-bound encrypted payloads (both `{"encryptedPayload":"enc:..."}`
+     * JSON envelopes and raw `"enc:..."` strings used by `files/nosih/learn/` stores) into
+     * portable plaintext before packing into the passphrase-encrypted `.nosihbak` archive.
+     */
+    private fun maybeUnwrapHardwareEncryptedBytes(rawBytes: ByteArray): ByteArray {
+        val codec = storageCodec ?: return rawBytes
+        val rawText = rawBytes.toString(Charsets.UTF_8).trim()
+        if (rawText.isEmpty()) return rawBytes
+        val portableText = if (rawText.startsWith("{") && "\"encryptedPayload\"" in rawText) {
+            val env = runCatching {
+                json.decodeFromString(PortableEncryptedFileEnvelope.serializer(), rawText)
+            }.getOrNull()
+            env?.let { codec.decryptFieldOrNull(it.encryptedPayload) } ?: return rawBytes
+        } else if (codec.isEncrypted(rawText)) {
+            codec.decryptFieldOrNull(rawText) ?: return rawBytes
+        } else {
+            return rawBytes
+        }
+        return portableText.toByteArray(Charsets.UTF_8)
+    }
+
+    private fun collectHardwareEncryptedFile(
+        file: File,
+        archivePath: String,
+        category: BackupCategory,
+        out: MutableMap<String, Pair<BackupCategory, ByteArray>>,
+    ) {
+        if (!file.isFile || file.length() > MAX_SINGLE_ENTRY_BYTES) return
+        out[archivePath] = category to maybeUnwrapHardwareEncryptedBytes(file.readBytes())
+    }
+
+    /**
+     * Extracts portable plaintext from a backup payload, preserving backward compatibility
+     * with legacy archives that stored hardware-encrypted envelopes or raw `"enc:..."` strings.
+     * Returns `null` when a legacy device-bound ciphertext cannot be decrypted on this device
+     * (so callers keep the raw bytes intact instead of double-encrypting).
+     */
+    private fun extractPortablePlaintextForRewrap(bytes: ByteArray, codec: EncryptedStorageCodec): String? {
+        val text = bytes.toString(Charsets.UTF_8).trim()
+        if (text.isEmpty()) return null
+        return if (text.startsWith("{") && "\"encryptedPayload\"" in text) {
+            val env = runCatching {
+                json.decodeFromString(PortableEncryptedFileEnvelope.serializer(), text)
+            }.getOrNull() ?: return null
+            codec.decryptFieldOrNull(env.encryptedPayload)
+        } else if (codec.isEncrypted(text)) {
+            codec.decryptFieldOrNull(text)
+        } else {
+            text
+        }
+    }
+
+    /**
+     * Re-encrypts portable raw JSON from `.nosihbak` into a `PortableEncryptedFileEnvelope`
+     * (`triggers.enc.json`, `task_checkpoints.enc.json`) with this device's [EncryptedStorageCodec].
+     */
+    private fun rewrapHardwareEncryptedEnvelopeBytes(bytes: ByteArray): ByteArray {
+        val codec = storageCodec ?: return bytes
+        val plaintext = extractPortablePlaintextForRewrap(bytes, codec) ?: return bytes
+        val reencrypted = runCatching { codec.encryptField(plaintext) }.getOrNull() ?: return bytes
+        return json.encodeToString(
+            PortableEncryptedFileEnvelope.serializer(),
+            PortableEncryptedFileEnvelope(encryptedPayload = reencrypted),
+        ).toByteArray(Charsets.UTF_8)
+    }
+
+    /**
+     * Re-encrypts portable plaintext from `.nosihbak` into the raw `"enc:..."` format used by
+     * `files/nosih/learn/` stores (`NosihRouteStore`, `NosihScreenMapStore`,
+     * `NosihAppKnowledgeStore`, `NosihProactiveTriageStore`, `NosihTeachFiles`, `NosihPersonalSkillStore`).
+     */
+    private fun rewrapRawHardwareEncryptedBytes(bytes: ByteArray): ByteArray {
+        val codec = storageCodec ?: return bytes
+        val plaintext = extractPortablePlaintextForRewrap(bytes, codec) ?: return bytes
+        return runCatching { codec.encryptField(plaintext).toByteArray(Charsets.UTF_8) }
+            .getOrElse { bytes }
+    }
+
+    private fun isRawEncryptedLearnEntryPath(path: String): Boolean = when {
+        path.startsWith("files/nosih/learn/routes/") && path.endsWith(".route.json") -> true
+        path.startsWith("files/nosih/learn/screen_maps/") && path.endsWith(".screenmap.json") -> true
+        path == "files/nosih/learn/app_knowledge/app_knowledge_index.json" -> true
+        path.startsWith("files/nosih/learn/proactive/") && path.endsWith(".enc.json") -> true
+        path == "files/nosih/learn/teach_session.json" -> true
+        path.startsWith("files/nosih/learn/skills/") &&
+            path.endsWith("/meta.json") &&
+            !path.contains("/revisions/") -> true
+        else -> false
     }
 
     private fun exportLoraMetadataSnapshot(loraDir: File, nowMs: Long): ByteArray? {
@@ -645,6 +809,7 @@ class NosihBackupEngine(
         archivePrefix: String,
         category: BackupCategory,
         out: MutableMap<String, Pair<BackupCategory, ByteArray>>,
+        unwrapHardwareEncryption: Boolean = false,
     ) {
         if (!dir.isDirectory) return
         dir.walkTopDown()
@@ -653,7 +818,9 @@ class NosihBackupEngine(
             .forEach { file ->
                 val rel = file.relativeTo(dir).path.replace('\\', '/')
                 if (isSafeRelativePath(rel) && file.length() <= MAX_SINGLE_ENTRY_BYTES) {
-                    out["$archivePrefix/$rel"] = category to file.readBytes()
+                    val raw = file.readBytes()
+                    val payload = if (unwrapHardwareEncryption) maybeUnwrapHardwareEncryptedBytes(raw) else raw
+                    out["$archivePrefix/$rel"] = category to payload
                 }
             }
     }
@@ -894,5 +1061,10 @@ class NosihBackupEngine(
         private const val KG_EXPORT_ENTRY = "kg/knowledge_graph_export.json"
         private const val PRIVACY_RULES_ENTRY = "privacy/app_access_rules.json"
         private const val LORA_META_ENTRY = "lora/lora_metadata.json"
+        private const val KG_EXPORT_PAGE_SIZE = 500
+        private val ENVELOPE_ENCRYPTED_ENTRY_PATHS = setOf(
+            "files/nosih/triggers.enc.json",
+            "files/nosih/task_checkpoints.enc.json",
+        )
     }
 }

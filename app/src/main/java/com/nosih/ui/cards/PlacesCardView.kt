@@ -30,6 +30,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -204,11 +205,16 @@ private val OPEN_WORDS = listOf("영업 중", "영업중", "24시간", "open", "
 
 @Composable
 private fun NumberBadge(n: Int, highlighted: Boolean) {
+    val bg = when {
+        highlighted -> pu.accentSecondary
+        pu.dark -> pu.primary
+        else -> pu.accentText
+    }
     Box(
-        Modifier.size(24.dp).clip(CircleShape).background(if (highlighted) pu.accent else pu.primary),
+        Modifier.size(24.dp).clip(CircleShape).background(bg),
         contentAlignment = Alignment.Center,
     ) {
-        Text("$n", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = if (highlighted) androidx.compose.ui.graphics.Color.White else pu.onPrimary)
+        Text("$n", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = pu.onPrimary)
     }
 }
 
@@ -283,13 +289,21 @@ fun PinMap(
     onPinClick: (Int) -> Unit = {},
 ) {
     val dark = pu.dark
-    val accent = pu.accent.toArgb()
-    val ink = pu.primary.toArgb()
+    val webRetrievalBlocked by com.nosih.NosihRuntime.webRetrievalBlocked.collectAsState()
+    val operatingMode = if (com.nosih.NosihRuntime.isReady) {
+        com.nosih.NosihRuntime.privacyGuardian.operatingMode.collectAsState().value
+    } else {
+        null
+    }
+    val allowMapNetwork = operatingMode?.allowsWebRetrieval ?: !webRetrievalBlocked
+    val accent = pu.accentSecondary.toArgb()
+    val ink = (if (dark) pu.primary else pu.accentText).toArgb()
     val onInk = pu.onPrimary.toArgb()
     val dot = pu.agentDot.toArgb()
     AndroidView(
         factory = { ctx ->
             MapView(ctx).apply {
+                setUseDataConnection(allowMapNetwork)
                 setTileSource(TileSourceFactory.MAPNIK)
                 zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
                 setMultiTouchControls(interactive)
@@ -302,6 +316,7 @@ fun PinMap(
             }
         },
         update = { map ->
+            map.setUseDataConnection(allowMapNetwork)
             // Follows a live light/dark switch (the activity handles uiMode itself, so the view is not recreated).
             map.overlayManager.tilesOverlay.setColorFilter(if (dark) TilesOverlay.INVERT_COLORS else null)
             for (o in map.overlays.toList()) if (o is Marker) o.onDetach(map)
@@ -325,7 +340,7 @@ fun PinMap(
                 if (!valid(p.lat, p.lng)) continue
                 map.overlays += Marker(map).apply {
                     position = GeoPoint(p.lat, p.lng)
-                    icon = BitmapDrawable(ctx.resources, pin(ctx, i + 1, if (i == selected) accent else ink, if (i == selected) android.graphics.Color.WHITE else onInk))
+                    icon = BitmapDrawable(ctx.resources, pin(ctx, i + 1, if (i == selected) accent else ink, onInk))
                     setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
                     setInfoWindow(null)
                     title = p.name

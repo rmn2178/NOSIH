@@ -14,6 +14,7 @@ import android.os.SystemClock
 import android.util.Log
 import android.widget.Toast
 import com.nosih.engine.R
+import com.nosih.engine.enterForeground
 import com.nosih.engine.task.ConfirmationNotifier
 import com.nosih.core.agent.TaskState
 import com.nosih.core.run.ChannelPeer
@@ -62,13 +63,11 @@ internal fun TaskService.awaitingUser(run: TaskRun, state: TaskState) =
 internal fun TaskService.takeoverFirst(run: TaskRun) = run.takeover?.let(takeoverQueue::isFirst) ?: true
 
 /** 用 [run] 的进度通知编号进前台;还没有任务对象时用第一个槽位的。 */
-internal fun TaskService.startInForeground(run: TaskRun?, n: Notification) {
+internal fun TaskService.startInForeground(run: TaskRun?, n: Notification): Boolean = synchronized(notifyLock) {
     val nid = run?.let { id(ID_PROGRESS, it) } ?: ID_PROGRESS
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-        startForeground(nid, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-    } else {
-        startForeground(nid, n)
-    }
+    val entered = enterForeground(nid, onFailure = { Log.w(TAG, "enterForeground failed", it) }) { n }
+    if (entered) isForegrounded = true
+    entered
 }
 
 internal fun TaskService.progressNotification(run: TaskRun, state: TaskState): Notification {

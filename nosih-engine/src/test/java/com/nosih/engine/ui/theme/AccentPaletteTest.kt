@@ -41,7 +41,7 @@ class AccentPaletteTest {
     @Test fun textOnEveryAccentIsAtLeastAsLegibleAsOnDefaultBlue() {
         for (dark in listOf(false, true)) {
             val blue = palette(dark, ThemeAccent.Blue)
-            val floor = contrast(blue.accent, blue.onAccent)
+            val floor = minOf(contrast(blue.accent, blue.onAccent), 4.5)
             for (accent in ThemeAccent.entries) {
                 val c = palette(dark, accent)
                 val ratio = contrast(c.accent, c.onAccent)

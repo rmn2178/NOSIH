@@ -51,6 +51,7 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.nosih.engine.ui.theme.MikaColors
 import com.nosih.engine.ui.theme.MikaIcons
@@ -357,6 +358,8 @@ fun GlassBar(
     modifier: Modifier = Modifier,
     backdrop: GlassBackdrop? = null,
     shape: Shape = MikaShapes.Composer,
+    borderBrush: Brush? = null,
+    borderWidth: Dp = 0.5.dp,
     content: @Composable RowScope.() -> Unit,
 ) {
     val c = MikaTheme.colors
@@ -375,9 +378,14 @@ fun GlassBar(
                     },
             )
         }
+        val edgeMod = if (borderBrush != null) {
+            Modifier.border(borderWidth, borderBrush, shape)
+        } else {
+            Modifier.border(borderWidth, c.glassEdge, shape)
+        }
         Row(
             Modifier.fillMaxWidth().background(if (backdrop != null) c.glass else c.surface)
-                .border(0.5.dp, c.glassEdge, shape)
+                .then(edgeMod)
                 .heightIn(min = MikaSize.Composer).padding(6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),

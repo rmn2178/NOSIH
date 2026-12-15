@@ -10,8 +10,10 @@ import android.net.Uri
 import android.os.Environment
 import androidx.core.content.FileProvider
 import com.nosih.core.net.NetProxy
+import com.nosih.engine.nosih.NosihAgentBridge
 import okhttp3.OkHttpClient
 import java.io.File
+import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
@@ -75,6 +77,8 @@ class ApkUpdater(
         val settings = mirrorSettings()
         val sources = UpdateMirrors.candidates(official, settings)
         sources.forEach { ApkIntegrity.requireTrustedDownloadUrl(it, official, settings.mirrors) }
+        val allowedSources = sources.filterNot { NosihAgentBridge.isExternalNetworkBlocked(it) }
+        if (allowedSources.isEmpty()) throw IOException("External network blocked in offline mode")
         val proxy = net.proxyFor(Uri.parse(official).host.orEmpty())
         // 下载的「身份」始终是官方地址:镜像开关或顺序变了,已经下好的同一份包不用重下。
         // 「暂停」不算在途:系统下载器有时会卡在暂停不自动恢复,再点下载就取消重下,给用户一个手动续上的口子。
@@ -88,14 +92,14 @@ class ApkUpdater(
         // remove 的后台清理可能晚于下一次下载,不能复用旧任务的文件名。
         val target = File(folder, "update-${UUID.randomUUID()}.apk")
         // 镜像可能不止一个,要在一次任务里逐个换;系统下载器做不到,所以开了镜像就由 Mika 自己下。
-        if (wifi != null || proxy != null || sources.size > 1) {
+        if (wifi != null || proxy != null || allowedSources.size > 1) {
             check(prefs.edit().putBoolean("viaApp", true).putString("url", official).putString("file", target.name).commit()) { "could not save download" }
-            proxied.start(sources, target, wifi) {
+            proxied.start(allowedSources, target, wifi) {
                 verifyApk(it, release)
             }
             return
         }
-        val url = official
+        val url = allowedSources.first()
         val request = DownloadManager.Request(Uri.parse(url))
             .setTitle("NOSIH ${release.version}")
             .setMimeType("application/vnd.android.package-archive")
@@ -183,7 +187,19 @@ class ApkUpdater(
     private companion object {
         /** 进程内只下载一份更新。 */
         val proxied by lazy {
-            ProxiedApkDownload(NetProxy.shared.client(OkHttpClient.Builder().readTimeout(60, TimeUnit.SECONDS)))
+            ProxiedApkDownload(
+                NetProxy.shared.client(
+                    OkHttpClient.Builder()
+                        .readTimeout(60, TimeUnit.SECONDS)
+                        .addInterceptor { chain ->
+                            val url = chain.request().url.toString()
+                            if (NosihAgentBridge.isExternalNetworkBlocked(url)) {
+                                throw IOException("External network blocked in offline mode")
+                            }
+                            chain.proceed(chain.request())
+                        },
+                ),
+            )
         }
 
         @Suppress("DEPRECATION")

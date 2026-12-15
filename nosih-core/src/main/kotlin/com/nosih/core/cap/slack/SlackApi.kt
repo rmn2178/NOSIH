@@ -1,5 +1,7 @@
 package com.nosih.core.cap.slack
 
+import com.nosih.core.net.PublicAddressPolicy
+import com.nosih.core.net.awaitBody
 import com.nosih.core.run.ChannelMarkup
 import com.nosih.core.run.ChannelText
 import kotlinx.coroutines.CancellationException
@@ -17,6 +19,8 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -122,11 +126,18 @@ class SlackSocketDisabledException(message: String) : IOException(message)
 class SlackApi(
     private val http: OkHttpClient,
     private val baseUrl: String = DEFAULT_BASE_URL,
+    private val allowLoopbackForTest: Boolean = false,
 ) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = false }
     private val jsonMedia = "application/json; charset=utf-8".toMediaType()
     private val formMedia = "application/x-www-form-urlencoded; charset=utf-8".toMediaType()
     private val octetMedia = "application/octet-stream".toMediaType()
+    private val privateFileDns = PublicAddressPolicy.guardedDns(http.dns, allowLoopback = allowLoopbackForTest)
+    private val privateFileHttp = http.newBuilder()
+        .dns(privateFileDns)
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .build()
 
     suspend fun authTest(rawBotToken: String): SlackBotIdentity = withContext(Dispatchers.IO) {
         val token = sanitizeToken(rawBotToken)
@@ -220,11 +231,13 @@ class SlackApi(
         val fileId = res1["file_id"]?.jsonPrimitive?.contentOrNull
             ?: throw IOException("Missing file_id from Slack")
 
+        val parsedUploadUrl = validatePrivateFileUrl(uploadUrl)
+        PublicAddressPolicy.preValidateIfProxied(privateFileHttp, parsedUploadUrl, privateFileDns)
         val req2 = Request.Builder()
-            .url(uploadUrl)
+            .url(parsedUploadUrl)
             .post(bytes.toRequestBody(octetMedia))
             .build()
-        http.newCall(req2).execute().use { r ->
+        privateFileHttp.newCall(req2).awaitBody { r ->
             if (!r.isSuccessful) throw IOException("Slack binary upload failed (${r.code})")
         }
 
@@ -248,12 +261,14 @@ class SlackApi(
         maxBytes: Long = MAX_DOWNLOAD_BYTES,
     ): ByteArray = withContext(Dispatchers.IO) {
         val token = sanitizeToken(rawBotToken)
+        val parsed = validatePrivateFileUrl(url)
+        PublicAddressPolicy.preValidateIfProxied(privateFileHttp, parsed, privateFileDns)
         val req = Request.Builder()
-            .url(url)
+            .url(parsed)
             .header("Authorization", "Bearer $token")
             .get()
             .build()
-        http.newCall(req).execute().use { res ->
+        privateFileHttp.newCall(req).awaitBody { res ->
             if (!res.isSuccessful) throw IOException("Slack file download failed (${res.code})")
             val body = res.body ?: throw IOException("Empty Slack file body")
             val len = body.contentLength()
@@ -274,6 +289,21 @@ class SlackApi(
         }
     }
 
+    private fun validatePrivateFileUrl(raw: String): HttpUrl {
+        val parsed = raw.trim().toHttpUrlOrNull() ?: throw IOException("Invalid Slack file URL")
+        if (parsed.username.isNotEmpty() || parsed.password.isNotEmpty()) {
+            throw IOException("Slack file URL must not contain credentials")
+        }
+        val host = parsed.host.trimEnd('.').lowercase()
+        if (allowLoopbackForTest && PublicAddressPolicy.isLoopbackHost(host) && (parsed.scheme == "http" || parsed.scheme == "https")) {
+            return parsed
+        }
+        if (parsed.scheme != "https") throw IOException("Slack file URL must use HTTPS")
+        val allowed = host == "files.slack.com" || host.endsWith(".slack.com") || host.endsWith(".slack-edge.com")
+        if (!allowed) throw IOException("Untrusted Slack file host: $host")
+        return parsed
+    }
+
     private suspend fun postJson(url: String, token: String, payload: String): String {
         val req = Request.Builder()
             .url(url)
@@ -283,17 +313,28 @@ class SlackApi(
         return executeSlackCall(req)
     }
 
+    private sealed interface CallOutcome {
+        data class Success(val body: String) : CallOutcome
+        data class RetryAfter(val waitSec: Long) : CallOutcome
+    }
+
     private suspend fun executeSlackCall(req: Request): String {
         for (attempt in 0..1) {
             try {
-                http.newCall(req).execute().use { res ->
+                val outcome = http.newCall(req).awaitBody { res ->
                     if (res.code == 429 && attempt == 0) {
                         val waitSec = res.header("Retry-After")?.toLongOrNull()?.coerceIn(1L, 15L) ?: 2L
-                        delay(waitSec * 1000L)
-                        return@use
+                        return@awaitBody CallOutcome.RetryAfter(waitSec)
                     }
                     if (res.code == 401) throw SlackAuthException("invalid_auth", "Slack HTTP 401")
-                    val raw = res.body?.string().orEmpty()
+                    val raw = res.body?.let { body ->
+                        val source = body.source()
+                        if (source.request(MAX_API_RESPONSE_BYTES + 1)) {
+                            throw IOException("Slack response exceeds limit")
+                        }
+                        val charset = body.contentType()?.charset(Charsets.UTF_8) ?: Charsets.UTF_8
+                        source.readString(charset)
+                    }.orEmpty()
                     if (!res.isSuccessful) throw IOException("Slack HTTP ${res.code}: ${raw.take(200)}")
                     val obj = json.parseToJsonElement(raw) as? JsonObject
                         ?: throw IOException("Invalid Slack JSON response")
@@ -303,7 +344,11 @@ class SlackApi(
                         if (err in AUTH_ERRORS) throw SlackAuthException(err, "Slack auth error: $err")
                         throw SlackApiException(err, "Slack API error: $err")
                     }
-                    return raw
+                    CallOutcome.Success(raw)
+                }
+                when (outcome) {
+                    is CallOutcome.Success -> return outcome.body
+                    is CallOutcome.RetryAfter -> delay(outcome.waitSec * 1000L)
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -320,6 +365,7 @@ class SlackApi(
         const val APPS_PORTAL_URL = "https://api.slack.com/apps"
         const val MAX_MESSAGE_CHARS = 3900
         const val MAX_DOWNLOAD_BYTES = 20L * 1024L * 1024L
+        const val MAX_API_RESPONSE_BYTES = 4L shl 20
         /** token 被拒、被撤销、过期,或账号/工作区被停用:重试不会好,要重新绑定。 */
         val AUTH_ERRORS = setOf(
             "invalid_auth", "not_authed", "token_revoked", "token_expired", "account_inactive",

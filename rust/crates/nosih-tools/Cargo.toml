@@ -1,8 +1,0 @@
-[package]
-name = "nosih-tools"
-version = "0.1.0"
-edition = "2021"
-description = "Zero-dependency Rust developer tooling and companion CLI for NOSIH"
-license = "MIT OR Apache-2.0"
-
-[dependencies]

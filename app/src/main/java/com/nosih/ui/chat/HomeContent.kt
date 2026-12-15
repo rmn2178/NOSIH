@@ -2,23 +2,22 @@ package com.nosih.ui.chat
 
 import com.nosih.i18n.tr
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -28,7 +27,6 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.buildAnnotatedString
@@ -44,7 +42,9 @@ import com.nosih.proactive.SentNudge
 import com.nosih.today.TodayTile
 import com.nosih.ui.home.NudgeCards
 import com.nosih.ui.theme.MonoStyle
+import com.nosih.ui.theme.NosihNeuralHalo
 import com.nosih.ui.theme.PuIcons
+import com.nosih.ui.theme.nosihMetallicCard
 import com.nosih.ui.theme.pu
 import kotlinx.coroutines.delay
 import java.time.ZoneId
@@ -72,8 +72,8 @@ val QUICK_ACTIONS get() = listOf(
 private val WIDE_HOME = 520.dp
 
 /**
- * Board Main (and UnfoldedHome when wide): date line, title, the nudge cards, the "오늘 챙길 것" tiles, 바로 해보기, and
- * the latest conversation. Without nudges and tiles it is the plain home.
+ * Board Main (and UnfoldedHome when wide): NOSIH Neural Halo hero header, date line, title,
+ * the nudge cards, the "오늘 챙길 것" tiles, 바로 해보기, and the latest conversation.
  */
 @Composable
 fun HomeContent(
@@ -103,12 +103,19 @@ fun HomeContent(
             Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 16.dp),
+                .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(if (wide) 18.dp else 22.dp),
         ) {
-            Column(Modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(homeDateLine(now, zone), style = MonoStyle, fontSize = 12.5.sp, color = c.textSub)
-                Text(tr("Today", "오늘 챙길 것"), fontSize = 26.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp, color = c.text)
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                NosihNeuralHalo(size = 44.dp, active = true)
+                Spacer(Modifier.width(12.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(homeDateLine(now, zone), style = MonoStyle, fontSize = 12.sp, color = c.accentText)
+                    Text(tr("Today", "오늘 챙길 것"), fontSize = 26.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp, color = c.text)
+                }
             }
 
             val nudges = remember(nudgeLog, now) { NudgeLog.active(nudgeLog, now) }
@@ -134,29 +141,29 @@ fun HomeContent(
             }
 
             if (latest != null) {
-                Column {
-                    Box(Modifier.fillMaxWidth().height(1.dp).background(c.line))
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .clickable(role = Role.Button) { onContinue(latest.id) }
-                            .padding(horizontal = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            buildAnnotatedString {
-                                withStyle(androidx.compose.ui.text.SpanStyle(color = c.textSub)) { append(tr("Continue · ", "이어서 · ")) }
-                                append(latest.title.ifBlank { tr("New chat", "새 대화") })
-                            },
-                            Modifier.weight(1f),
-                            fontSize = 14.sp,
-                            color = c.text,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(relativeDay(latest.updatedAt, now, zone), style = MonoStyle, fontSize = 12.5.sp, color = c.textSub)
-                    }
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .nosihMetallicCard(radius = 20.dp)
+                        .clickable(role = Role.Button) { onContinue(latest.id) }
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        buildAnnotatedString {
+                            withStyle(androidx.compose.ui.text.SpanStyle(color = c.accentText, fontWeight = FontWeight.SemiBold)) {
+                                append(tr("Continue · ", "이어서 · "))
+                            }
+                            append(latest.title.ifBlank { tr("New chat", "새 대화") })
+                        },
+                        Modifier.weight(1f),
+                        fontSize = 14.sp,
+                        color = c.text,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(relativeDay(latest.updatedAt, now, zone), style = MonoStyle, fontSize = 12.sp, color = c.textSub)
                 }
             }
         }
@@ -167,18 +174,15 @@ fun HomeContent(
 @Composable
 private fun QuickTile(qa: QuickAction, modifier: Modifier, label: String = qa.label, onClick: () -> Unit) {
     val c = pu
-    val shape = RoundedCornerShape(16.dp)
     Column(
         modifier
             .heightIn(min = 78.dp)
-            .clip(shape)
-            .background(c.surface)
-            .border(1.dp, c.line, shape)
+            .nosihMetallicCard(radius = 20.dp, accentRim = qa.accent)
             .clickable(role = Role.Button, onClickLabel = tr("Put an example in the input", "입력창에 예시 넣기"), onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
-        Icon(qa.icon(), null, tint = if (qa.accent) c.accent else c.text, modifier = Modifier.size(22.dp))
-        Text(label, Modifier.padding(top = 4.dp), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = c.text)
+        Icon(qa.icon(), null, tint = if (qa.accent) c.accent else c.text2, modifier = Modifier.size(22.dp))
+        Text(label, Modifier.padding(top = 6.dp), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = c.text)
     }
 }

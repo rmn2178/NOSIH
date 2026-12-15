@@ -19,6 +19,7 @@ import com.nosih.core.cap.web.cdp.evaluate
 import com.nosih.core.device.shell.DevtoolsSocket
 import com.nosih.core.cap.web.WebUrlPolicy
 import android.os.ParcelFileDescriptor
+import com.nosih.engine.BuildConfig
 import com.nosih.engine.cap.web.WebHost
 import com.nosih.engine.cap.web.WebTab
 import com.nosih.engine.i18n.AppLanguage
@@ -308,7 +309,7 @@ class WebDevtools(private val relay: ((String) -> ParcelFileDescriptor?)?) {
 
     @Synchronized
     private fun init(context: Context, st: WebSettings) {
-        if (!debuggingOn) {
+        if (!debuggingOn && BuildConfig.DEBUG) {
             WebView.setWebContentsDebuggingEnabled(true)
             debuggingOn = true
         }

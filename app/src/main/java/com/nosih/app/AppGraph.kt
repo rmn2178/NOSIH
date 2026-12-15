@@ -28,7 +28,10 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.nosih.NosihRuntime
 import okhttp3.OkHttpClient
+import java.io.IOException
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 /** Process-wide singletons, initialised once from NosihApp.onCreate. */
@@ -122,6 +125,16 @@ object AppGraph {
             settings.controlSpeed.catch { emit(ControlSpeed.NORMAL) }.collect { SettleSpeed.scale = it.waitScale }
         }
         http = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val webRetrievalBlocked = !NosihRuntime.isReady || !NosihRuntime.privacyGuardian.isWebRetrievalAllowed()
+                if (webRetrievalBlocked) {
+                    val host = chain.request().url.host.lowercase(Locale.ROOT).trim('[', ']')
+                    if (host !in LOCAL_ONLY_ALLOWED_HOSTS) {
+                        throw IOException("Blocked by NOSIH Fully Offline mode")
+                    }
+                }
+                chain.proceed(chain.request())
+            }
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(120, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
@@ -247,6 +260,8 @@ object AppGraph {
             android.util.Log.w("AppGraph", "pruning conversations failed", e)
         }
     }
+
+    private val LOCAL_ONLY_ALLOWED_HOSTS = setOf("localhost", "127.0.0.1", "::1")
 }
 
 /** The dictation language right now: the loaded choice, else the saved one read, else the device language. */

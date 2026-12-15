@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -76,9 +77,13 @@ class NosihTakeoverActivity : ComponentActivity() {
                     return@NosihTheme
                 }
 
-                val pending by controller.pendingInteraction.collectAsState()
+                val allPending by controller.pendingInteractions.collectAsState()
                 val requestedId = requestedIdState.value
-                val active = pending?.takeIf { requestedId == null || it.requestId == requestedId }
+                val active = if (!requestedId.isNullOrBlank()) {
+                    allPending.firstOrNull { it.requestId == requestedId }
+                } else {
+                    allPending.firstOrNull()
+                }
 
                 LaunchedEffect(active) {
                     if (active == null) {
@@ -87,6 +92,19 @@ class NosihTakeoverActivity : ComponentActivity() {
                 }
 
                 if (active != null) {
+                    BackHandler(enabled = true) {
+                        when (active) {
+                            is PendingInteraction.PendingApproval ->
+                                controller.submitApproval(active.requestId, ConfirmChoice.Deny)
+                            is PendingInteraction.PendingTakeover ->
+                                controller.submitHandBack(
+                                    requestId = active.requestId,
+                                    userFinished = false,
+                                    outcome = HandBackOutcome.aborted,
+                                )
+                        }
+                        finish()
+                    }
                     TakeoverScreen(
                         interaction = active,
                         controller = controller,

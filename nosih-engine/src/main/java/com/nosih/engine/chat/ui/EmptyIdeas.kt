@@ -101,11 +101,7 @@ internal fun loadEmptyIdeas(context: Context, random: Random): EmptyIdeas {
         val task = RecommendedTask("promo-$i", p.title, p.prompt)
         val (key, icon) = when (p.kind) {
             ChatCopy.ExampleKind.Web -> "site:github" to siteTile(context, R.drawable.ic_site_github)
-            ChatCopy.ExampleKind.Follow -> when {
-                zh -> "com.xingin.xhs".let { k -> k to (iconOf(k) ?: return@mapIndexedNotNull null) }
-                installed("com.twitter.android") -> "com.twitter.android".let { k -> k to iconOf(k) }
-                else -> "site:x" to siteTile(context, R.drawable.ic_site_x)
-            }
+            ChatCopy.ExampleKind.Follow -> null to iconOf(context.packageName)
             ChatCopy.ExampleKind.GroupChat -> "com.tencent.mm".let { k -> k to (iconOf(k) ?: return@mapIndexedNotNull null) }
             ChatCopy.ExampleKind.Share -> null to iconOf(context.packageName)
             else -> null to null

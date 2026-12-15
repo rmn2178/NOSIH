@@ -31,6 +31,7 @@ bool HFTokenizer::load() {
     tokenizer_ = std::move(tok);
     return true;
 #else
+    (void)is_model_dir_;
     return false;
 #endif
 }

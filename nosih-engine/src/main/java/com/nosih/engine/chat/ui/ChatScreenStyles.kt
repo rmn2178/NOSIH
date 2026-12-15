@@ -50,11 +50,11 @@ internal val FileMeta = MikaType.Hint
  * 引用和行内代码是比回答气泡深一级的浅色底。
  */
 internal fun chatMarkdownLook(c: com.nosih.engine.ui.theme.MikaColors): com.nosih.engine.ui.MarkdownLook {
-    val deeper = if (c.isDark) androidx.compose.ui.graphics.Color(0x14FFFFFF) else androidx.compose.ui.graphics.Color(0xFFE9EBEF)
+    val deeper = c.fill
     return com.nosih.engine.ui.MarkdownLook(
         gap = 14,
         flatHeadings = true,
-        bodyInk = if (c.isDark) androidx.compose.ui.graphics.Color(0xFFE2E2E6) else androidx.compose.ui.graphics.Color(0xFF2B2E34),
+        bodyInk = if (c.isDark) androidx.compose.ui.graphics.Color(0xFFE6ECF5) else androidx.compose.ui.graphics.Color(0xFF1F2937),
         strongInk = c.ink,
         markerInk = c.ink3,
         quoteFill = deeper,

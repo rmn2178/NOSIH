@@ -300,6 +300,7 @@ class ProactiveSystem private constructor(private val app: Context) {
      */
     private suspend fun estimate(events: List<UpcomingEvent>) {
         if (events.isEmpty()) return
+        if (!com.nosih.NosihRuntime.isReady || !com.nosih.NosihRuntime.privacyGuardian.isWebRetrievalAllowed()) return
         val location = AndroidLocationSource(app)
         if (!location.hasPermission() || !location.isEnabled()) return
         val here = safe { withTimeoutOrNull(LOCATION_TIMEOUT_MS) { location.current() } } ?: return
@@ -330,6 +331,7 @@ class ProactiveSystem private constructor(private val app: Context) {
     }
 
     private suspend fun weather(now: ZonedDateTime): String? {
+        if (!com.nosih.NosihRuntime.isReady || !com.nosih.NosihRuntime.privacyGuardian.isWebRetrievalAllowed()) return null
         val settings = AppGraph.settings
         if (!settings.webSearch.first()) return null
         val location = AndroidLocationSource(app)
@@ -474,7 +476,9 @@ class ProactiveReceiver : BroadcastReceiver() {
         val done = goAsync()
         CoroutineScope(Dispatchers.Default).launch {
             try {
-                work()
+                withTimeoutOrNull(GO_ASYNC_TIMEOUT_MS) {
+                    work()
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -488,5 +492,6 @@ class ProactiveReceiver : BroadcastReceiver() {
     companion object {
         const val ACTION_TICK = "com.nosih.NUDGE_TICK"
         const val ACTION_DISMISS = "com.nosih.NUDGE_DISMISS"
+        private const val GO_ASYNC_TIMEOUT_MS = 7_500L
     }
 }

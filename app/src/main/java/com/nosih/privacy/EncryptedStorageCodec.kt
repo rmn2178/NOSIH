@@ -25,7 +25,6 @@ class EncryptedStorageCodec(
 
     fun encryptField(plain: String): String {
         if (plain.isEmpty()) return ""
-        if (isEncrypted(plain)) return plain
         val sealedResult = runCatching { secretBox.seal(plain) }
         val sealed = sealedResult.getOrNull()
         if (!sealed.isNullOrEmpty()) {
@@ -74,6 +73,9 @@ class EncryptedStorageCodec(
             if (decoded != null && decoded.size == KEY_BYTES) {
                 return@synchronized decoded
             }
+            throw IllegalStateException(
+                "Failed to unwrap existing NOSIH database passphrase from AndroidKeyStore; refusing to overwrite existing vault key",
+            )
         }
 
         val rawKey = ByteArray(KEY_BYTES).also { SecureRandom().nextBytes(it) }

@@ -52,7 +52,6 @@ import com.nosih.engine.R
 import com.nosih.engine.about.Diagnostics
 import com.nosih.engine.about.DiagnosticsCollector
 import com.nosih.engine.about.MikaLinks
-import com.nosih.engine.about.QrImage
 import com.nosih.engine.about.ReleaseInfo
 import com.nosih.engine.browser.UserBrowser
 import com.nosih.engine.calls.CallStandbyRecoveryJob
@@ -935,7 +934,6 @@ private fun MikaRoot(
             mirrorCount = mirrors.size,
             onOpenMirrors = { nav.push(Route.UpdateMirrors) },
             onOpenUrl = { openInBrowser(context, it) },
-            onSaveQr = { QrImage.saveToPictures(context) },
             onOpenLicense = { nav.push(Route.License) },
             onBack = back,
             diagnostics = {

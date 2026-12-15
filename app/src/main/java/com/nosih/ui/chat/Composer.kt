@@ -2,7 +2,6 @@ package com.nosih.ui.chat
 
 import com.nosih.i18n.tr
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -27,7 +26,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,16 +46,16 @@ import com.nosih.ui.theme.PlexSans
 import com.nosih.ui.theme.PuIcons
 import com.nosih.ui.theme.SendCircle
 import com.nosih.ui.theme.StopCircle
+import com.nosih.ui.theme.nosihMetallicBorderBrush
 import com.nosih.ui.theme.pu
 import com.nosih.ui.voice.VoiceBar
 import com.nosih.ui.voice.rememberDraftVoiceInput
 
 /**
- * The pill-shaped input from the boards: the + attach button (× while the attach sheet is open), multi-line
- * text, 🎤, and a 44dp round send button that becomes ■ stop while the agent runs. Typing while it runs steers
- * it (the small arrow sends the text). [hasAttachments] lets a message without text be sent.
- * 🎤 listens in place. The pill turns into [VoiceBar] (waveform, live words, × and ✓) and returns the
- * recognised segment to the editable draft.
+ * Elevated NOSIH "Obsidian Neural" `28.dp` obsidian-silver pill composer:
+ * the + attach button (× while the attach sheet is open), multi-line text, 🎤, and a 44dp round
+ * send button that becomes ■ stop while the agent runs. Typing while it runs steers it (the small
+ * arrow sends the text). [hasAttachments] lets a message without text be sent.
  */
 @Composable
 fun Composer(
@@ -84,22 +82,21 @@ fun Composer(
     // A confirmation hides the mic. Keep the words that were already visible.
     LaunchedEffect(voice, showMic) { if (!showMic) voice.interrupt() }
     val hasText = value.text.isNotBlank()
-    val shape = RoundedCornerShape(26.dp)
-    val border by animateColorAsState(
-        when {
-            listening -> c.accentBorder
-            running -> c.line
-            else -> c.inputBorder
-        },
-        label = "composerBorder",
-    )
+    val shape = RoundedCornerShape(28.dp)
+    val elevatedActive = listening || running || hasText
+    val pillFill = if (c.dark) c.glass else c.surface
     Box(
         modifier
             .fillMaxWidth()
-            .then(if (running) Modifier.shadow(3.dp, shape, ambientColor = c.text, spotColor = c.text) else Modifier)
+            .shadow(
+                elevation = if (listening || running) 8.dp else 3.dp,
+                shape = shape,
+                ambientColor = if (elevatedActive) c.accent else c.scrim,
+                spotColor = if (elevatedActive) c.accentSecondary else c.scrim,
+            )
             .clip(shape)
-            .background(c.surface)
-            .border(1.dp, border, shape)
+            .background(pillFill)
+            .border(1.dp, nosihMetallicBorderBrush(accentRim = listening || running), shape)
             .padding(5.dp),
     ) {
         AnimatedContent(
@@ -142,7 +139,7 @@ fun Composer(
                         )
                     }
                     if (showMic) IconBtn(PuIcons.Mic, tr("Voice input", "음성 입력"), onClick = voice::toggle, tint = c.textSub)
-                    if (running && hasText) IconBtn(PuIcons.Send, tr("Send instruction", "지시 보내기"), onSend, tint = c.text, iconSize = 20.dp)
+                    if (running && hasText) IconBtn(PuIcons.Send, tr("Send instruction", "지시 보내기"), onSend, tint = c.accent, iconSize = 20.dp)
                     if (running) StopCircle(onStop) else SendCircle(onSend, enabled = hasText || hasAttachments)
                 }
             }
@@ -150,7 +147,7 @@ fun Composer(
     }
 }
 
-/** 44dp circle: + on the soft fill (화면, 사진, 파일 첨부), or a filled × while the sheet is open (ChatPhoto). */
+/** 44dp circle: + on the obsidian-silver pill fill (화면, 사진, 파일 첨부), or a filled × while the sheet is open. */
 @Composable
 private fun AttachButton(open: Boolean, onClick: () -> Unit) {
     val c = pu
@@ -158,7 +155,8 @@ private fun AttachButton(open: Boolean, onClick: () -> Unit) {
         Modifier
             .size(44.dp)
             .clip(CircleShape)
-            .background(if (open) c.primary else c.bg)
+            .background(if (open) c.primary else c.surface)
+            .border(1.dp, if (open) c.primary else c.line, CircleShape)
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = if (open) tr("Close attachments", "첨부 닫기") else tr("Attach screen, photo or file", "화면, 사진, 파일 첨부") },
         contentAlignment = Alignment.Center,

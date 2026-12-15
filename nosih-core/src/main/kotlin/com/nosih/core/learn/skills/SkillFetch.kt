@@ -1,9 +1,12 @@
 package com.nosih.core.learn.skills
 
+import com.nosih.core.net.PublicAddressPolicy
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
@@ -19,7 +22,17 @@ import java.util.zip.ZipInputStream
  * 先问一次 API 拿 commit,再从 codeload 一次下整个仓库的 zip;任意 https 链接按内容认 zip(含 Claude 导出的 `.skill`)、tar.gz、单个 md;
  * 本地选的文件和粘贴的全文直接成树。网络走调用方给的 [http](带上 NOSIH 的网络代理设置)。
  */
-class SkillFetch(private val http: OkHttpClient) {
+class SkillFetch(
+    private val http: OkHttpClient,
+    private val allowLoopbackForTest: Boolean = false,
+) {
+    private val safeDns = PublicAddressPolicy.guardedDns(http.dns, allowLoopback = allowLoopbackForTest)
+    private val safeHttp: OkHttpClient = http.newBuilder()
+        .dns(safeDns)
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .build()
+
     data class Fetched(val tree: Map<String, ByteArray>, val focus: String, val origin: SkillOrigin)
 
     data class GitHubRef(val owner: String, val repo: String, val ref: String?, val path: String)
@@ -51,41 +64,103 @@ class SkillFetch(private val http: OkHttpClient) {
     /** 上游此刻的 commit(查更新用);不是 GitHub 来源或问不到为 null。 */
     fun latestCommit(origin: SkillOrigin): String? {
         val g = origin.url?.let(::github) ?: return null
-        return runCatching { commitOf(g.owner, g.repo, origin.ref ?: defaultBranch(g.owner, g.repo)) }.getOrNull()
+        val ref = origin.ref?.also { if (!isValidRef(it)) return null }
+        return runCatching { commitOf(g.owner, g.repo, ref ?: defaultBranch(g.owner, g.repo)) }.getOrNull()
     }
 
     private fun fetchGitHub(g: GitHubRef, now: Long, kind: String?): Fetched {
-        val ref = g.ref ?: runCatching { defaultBranch(g.owner, g.repo) }.getOrNull()
+        require(isValidOwner(g.owner) && isValidRepo(g.repo) && (g.ref == null || isValidRef(g.ref))) { "invalid GitHub reference" }
+        val ref = g.ref ?: runCatching { defaultBranch(g.owner, g.repo) }.getOrNull()?.takeIf(::isValidRef)
         val commit = runCatching { commitOf(g.owner, g.repo, ref ?: "HEAD") }.getOrNull()
-        val zip = download("https://codeload.github.com/${g.owner}/${g.repo}/zip/${commit ?: ref ?: "HEAD"}", MAX_DOWNLOAD)
+        val targetRef = commit ?: ref ?: "HEAD"
+        require(isValidRef(targetRef)) { "invalid GitHub ref" }
+        val zipUrl = HttpUrl.Builder()
+            .scheme("https")
+            .host("codeload.github.com")
+            .addPathSegment(g.owner)
+            .addPathSegment(g.repo)
+            .addPathSegment("zip")
+            .apply { targetRef.split('/').forEach(::addPathSegment) }
+            .build()
+            .toString()
+        val zip = download(zipUrl, MAX_DOWNLOAD)
         val tree = unpack(zip) ?: throw IOException("not a zip archive")
         val root = stripRoot(tree)
         // raw / blob 指到 SKILL.md 时取它所在的目录(连同附件),指到别的文件就是那一份
         val focus = g.path.trim('/').let { p -> if (p.substringAfterLast('/').equals(ImportCandidate.SKILL_FILE, true)) p.substringBeforeLast('/', "") else p }
+        val originUrl = HttpUrl.Builder()
+            .scheme("https")
+            .host("github.com")
+            .addPathSegment(g.owner)
+            .addPathSegment(g.repo)
+            .build()
+            .toString()
         return Fetched(root, focus, SkillOrigin(
-            kind = kind ?: SkillOrigin.KIND_GITHUB, url = "https://github.com/${g.owner}/${g.repo}", ref = ref, commit = commit, importedAt = now,
+            kind = kind ?: SkillOrigin.KIND_GITHUB, url = originUrl, ref = ref, commit = commit, importedAt = now,
         ))
     }
 
     private fun defaultBranch(owner: String, repo: String): String {
-        val doc = Json.parseToJsonElement(get("https://api.github.com/repos/$owner/$repo", "application/vnd.github+json", 256 * 1024).decodeToString()) as JsonObject
-        return (doc["default_branch"] as? JsonPrimitive)?.contentOrNull ?: throw IOException("no default branch")
+        require(isValidOwner(owner) && isValidRepo(repo)) { "invalid GitHub repository" }
+        val url = HttpUrl.Builder()
+            .scheme("https")
+            .host("api.github.com")
+            .addPathSegment("repos")
+            .addPathSegment(owner)
+            .addPathSegment(repo)
+            .build()
+            .toString()
+        val doc = Json.parseToJsonElement(get(url, "application/vnd.github+json", 256 * 1024).decodeToString()) as JsonObject
+        val branch = (doc["default_branch"] as? JsonPrimitive)?.contentOrNull ?: throw IOException("no default branch")
+        if (!isValidRef(branch)) throw IOException("invalid default branch")
+        return branch
     }
 
-    private fun commitOf(owner: String, repo: String, ref: String): String =
-        get("https://api.github.com/repos/$owner/$repo/commits/$ref", "application/vnd.github.sha", 1024).decodeToString().trim()
+    private fun commitOf(owner: String, repo: String, ref: String): String {
+        require(isValidOwner(owner) && isValidRepo(repo) && isValidRef(ref)) { "invalid GitHub commit reference" }
+        val url = HttpUrl.Builder()
+            .scheme("https")
+            .host("api.github.com")
+            .addPathSegment("repos")
+            .addPathSegment(owner)
+            .addPathSegment(repo)
+            .addPathSegment("commits")
+            .apply { ref.split('/').forEach(::addPathSegment) }
+            .build()
+            .toString()
+        return get(url, "application/vnd.github.sha", 1024).decodeToString().trim()
             .takeIf { SHA.matches(it) } ?: throw IOException("no commit")
+    }
 
     private fun download(url: String, limit: Long): ByteArray = get(url, null, limit)
 
     private fun get(url: String, accept: String?, limit: Long): ByteArray {
-        val req = Request.Builder().url(url).header("User-Agent", "NOSIH").apply { accept?.let { header("Accept", it) } }.build()
-        return http.newCall(req).execute().use { r ->
-            if (!r.isSuccessful) throw IOException("HTTP ${r.code}")
-            val src = r.body?.source() ?: throw IOException("empty response")
-            if (src.request(limit + 1)) throw IOException("too large")
-            src.readByteArray()
+        var current = url.trim().toHttpUrlOrNull() ?: throw IOException("invalid URL")
+        PublicAddressPolicy.refusal(current.toString(), allowLoopback = allowLoopbackForTest)?.let {
+            throw IOException(it)
         }
+        for (hop in 0..MAX_REDIRECTS) {
+            PublicAddressPolicy.preValidateIfProxied(safeHttp, current, safeDns)
+            val req = Request.Builder().url(current).header("User-Agent", "NOSIH")
+                .apply { accept?.let { header("Accept", it) } }.build()
+            safeHttp.newCall(req).execute().use { r ->
+                if (r.code in REDIRECT_CODES) {
+                    val location = r.header("Location") ?: throw IOException("HTTP ${r.code}")
+                    val next = current.resolve(location) ?: throw IOException("invalid redirect URL")
+                    PublicAddressPolicy.refusal(next.toString(), allowLoopback = allowLoopbackForTest)?.let {
+                        throw IOException(it)
+                    }
+                    if (hop == MAX_REDIRECTS) throw IOException("too many redirects")
+                    current = next
+                } else {
+                    if (!r.isSuccessful) throw IOException("HTTP ${r.code}")
+                    val src = r.body?.source() ?: throw IOException("empty response")
+                    if (src.request(limit + 1)) throw IOException("too large")
+                    return src.readByteArray()
+                }
+            }
+        }
+        throw IOException("too many redirects")
     }
 
     companion object {
@@ -93,9 +168,31 @@ class SkillFetch(private val http: OkHttpClient) {
         /** 解开后整棵树的上限(一个仓库可能有几百份技能,每份另有 [SkillTree.MAX_BYTES])。 */
         const val MAX_UNPACKED = 200L shl 20
         const val MAX_ENTRIES = 20_000
+        private const val MAX_REDIRECTS = 10
+        private val REDIRECT_CODES = setOf(301, 302, 303, 307, 308)
         private val SHA = Regex("[0-9a-f]{40}")
+        private val OWNER_RE = Regex("^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$")
+        private val REPO_RE = Regex("^[A-Za-z0-9._-]{1,100}$")
+        private val REF_SEG_RE = Regex("^[A-Za-z0-9._+-]+$")
         private val OWNER_REPO = Regex("([A-Za-z0-9][A-Za-z0-9-]{0,38})/([A-Za-z0-9_.-]{1,100}?)(?:\\.git)?(?:@(\\S+))?")
         private val SKIP = setOf("node_modules", ".git", "__pycache__", ".venv", "venv")
+
+        internal fun isValidOwner(owner: String): Boolean = OWNER_RE.matches(owner)
+
+        internal fun isValidRepo(repo: String): Boolean =
+            REPO_RE.matches(repo) && repo != "." && repo != ".."
+
+        internal fun isValidRef(ref: String): Boolean {
+            if (ref.isEmpty() || ref.length > 255) return false
+            val segments = ref.split('/')
+            return segments.all { seg -> seg.isNotEmpty() && seg != "." && seg != ".." && REF_SEG_RE.matches(seg) }
+        }
+
+        private fun validatedRef(owner: String, repo: String, ref: String?, path: String): GitHubRef? {
+            if (!isValidOwner(owner) || !isValidRepo(repo)) return null
+            if (ref != null && !isValidRef(ref)) return null
+            return GitHubRef(owner, repo, ref, path)
+        }
 
         /**
          * 认 GitHub 来源;不是为 null。打包下载(`/archive/<ref>.zip`、`/archive/refs/tags/<标签>.tar.gz`)按仓库认,带上那个 ref;
@@ -103,24 +200,27 @@ class SkillFetch(private val http: OkHttpClient) {
          */
         fun github(source: String): GitHubRef? {
             val s = source.trim().removeSuffix("/")
-            OWNER_REPO.matchEntire(s)?.let { m -> return GitHubRef(m.groupValues[1], m.groupValues[2], m.groupValues[3].ifEmpty { null }, "") }
+            OWNER_REPO.matchEntire(s)?.let { m ->
+                return validatedRef(m.groupValues[1], m.groupValues[2], m.groupValues[3].ifEmpty { null }, "")
+            }
             val u = s.removePrefix("https://").removePrefix("http://").removePrefix("www.")
             val parts = u.substringBefore('?').substringBefore('#').split('/')
             return when (parts.firstOrNull()) {
                 "github.com" -> {
                     if (parts.size < 3) return null
+                    val owner = parts[1]
                     val repo = parts[2].removeSuffix(".git")
                     val mode = parts.getOrNull(3)
                     val link = s.startsWith("https://") || s.startsWith("http://")
                     val sub = parts.drop(4)
-                    if (mode == "tree" || mode == "blob") GitHubRef(parts[1], repo, parts.getOrNull(4), parts.drop(5).joinToString("/"))
-                    else if (mode == "archive") GitHubRef(parts[1], repo, sub.drop(if (sub.firstOrNull() == "refs") 2 else 0).joinToString("/")
+                    if (mode == "tree" || mode == "blob") validatedRef(owner, repo, parts.getOrNull(4), parts.drop(5).joinToString("/"))
+                    else if (mode == "archive") validatedRef(owner, repo, sub.drop(if (sub.firstOrNull() == "refs") 2 else 0).joinToString("/")
                         .removeSuffix(".zip").removeSuffix(".tar.gz").ifEmpty { null }, "")
                     else if (link && mode == "releases" && (sub.firstOrNull() == "download" || sub.take(2) == listOf("latest", "download"))) null
-                    else GitHubRef(parts[1], repo, null, "")
+                    else validatedRef(owner, repo, null, "")
                 }
                 "raw.githubusercontent.com" -> if (parts.size < 5) null
-                    else GitHubRef(parts[1], parts[2], parts[3].takeIf { it != "refs" } ?: parts.getOrNull(5), parts.drop(if (parts[3] == "refs") 6 else 4).joinToString("/"))
+                    else validatedRef(parts[1], parts[2], parts[3].takeIf { it != "refs" } ?: parts.getOrNull(5), parts.drop(if (parts[3] == "refs") 6 else 4).joinToString("/"))
                 else -> null
             }
         }

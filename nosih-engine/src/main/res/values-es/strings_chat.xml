@@ -8,8 +8,8 @@
     <string name="chat_greeting_evening">Buenas noches</string>
     <string name="chat_greeting_night">Despierto hasta tarde</string>
     <string name="chat_empty_prompt">¿Qué debería hacer NOSIH?</string>
-    <string name="chat_example_github_star">Abre https://github.com/nosih/engine y dale una estrella al proyecto.</string>
-    <string name="chat_example_follow">Abre X, busca a Wang Zan (@wangzan101) y sigue la cuenta.</string>
+    <string name="chat_example_github_star">Abre https://github.com/rmn2178/nosih y dale una estrella al proyecto.</string>
+    <string name="chat_example_follow">Every morning at 8, remind me to review my schedule and weather.</string>
     <string name="chat_example_group_summary">Abre WhatsApp y resume los mensajes no leídos de hoy, destacando todo lo que necesite mi respuesta.</string>
     <string name="chat_example_alarms">Pon alarmas mañana por la mañana a las 9:40, 9:50 y 10:00.</string>
     <string name="chat_example_replace_title">¿Reemplazar el borrador actual?</string>
@@ -306,7 +306,7 @@
         <item quantity="other">%1$d sin archivar</item>
     </plurals>
     <string name="chat_example_github_star_title">Dale una estrella a un proyecto de GitHub</string>
-    <string name="chat_example_follow_title">Sigue a un creador</string>
+    <string name="chat_example_follow_title">Set a daily reminder</string>
     <string name="chat_example_group_summary_title">Resume un chat grupal</string>
     <string name="chat_example_alarms_title">Pon algunas alarmas</string>
     <string name="chat_example_pdf_title">Resume un PDF</string>
@@ -345,11 +345,11 @@
     <string name="chat_idea_meeting">Añade una reunión mañana a las 3 p. m.</string>
     <!-- 空对话推广卡上的一句话说明;完整提示词点了才填进输入框 -->
     <string name="chat_example_github_star_blurb">Apoya el proyecto de código abierto NOSIH</string>
-    <string name="chat_example_follow_blurb">Sigue al autor y únete al chat</string>
+    <string name="chat_example_follow_blurb">Automate your daily routine with NOSIH</string>
     <string name="chat_example_group_summary_blurb">Ponte al día con los mensajes de hoy</string>
     <string name="chat_example_share_title">Comparte NOSIH con un amigo</string>
     <string name="chat_example_share_blurb">Recomiéndalo a quien le sirva</string>
-    <string name="chat_example_share">Comparte el enlace del proyecto NOSIH https://github.com/nosih/engine con un amigo y cuéntale que puede manejar el teléfono por él.</string>
+    <string name="chat_example_share">Comparte el enlace del proyecto NOSIH https://github.com/rmn2178/nosih con un amigo y cuéntale que puede manejar el teléfono por él.</string>
     <string name="chat_video">Vídeo</string>
     <string name="chat_video_play">Reproducir</string>
     <string name="chat_editing_message">Editando mensaje</string>

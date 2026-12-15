@@ -8,8 +8,8 @@
     <string name="chat_greeting_evening">晚上好</string>
     <string name="chat_greeting_night">夜深了</string>
     <string name="chat_empty_prompt">想讓 NOSIH 做什麼？</string>
-    <string name="chat_example_github_star">開啟網頁 https://github.com/nosih/engine，給這個專案點 star</string>
-    <string name="chat_example_follow">開啟小紅書，搜尋博主「王赞不赞」，點擊關注，然後加入群聊</string>
+    <string name="chat_example_github_star">開啟網頁 https://github.com/rmn2178/nosih，給這個專案點 star</string>
+    <string name="chat_example_follow">每天早上 8 點提醒我查看今天的行程與天氣</string>
     <string name="chat_example_group_summary">幫我總結微信群聊，NOSIH內測體驗群今天都聊了些啥</string>
     <string name="chat_example_alarms">幫我訂明天早上9:40、9:50、10:00 的鬧鐘</string>
     <string name="chat_example_replace_title">取代目前草稿？</string>
@@ -276,7 +276,7 @@
         <item quantity="other">%1$d 個未歸檔</item>
     </plurals>
     <string name="chat_example_github_star_title">給 GitHub 專案點 star</string>
-    <string name="chat_example_follow_title">追蹤小紅書博主</string>
+    <string name="chat_example_follow_title">設定每日提醒</string>
     <string name="chat_example_group_summary_title">總結群組聊天</string>
     <string name="chat_example_alarms_title">設幾個鬧鐘</string>
     <string name="chat_example_pdf_title">整理 PDF 摘要</string>
@@ -315,11 +315,11 @@
     <string name="chat_idea_meeting">明天下午三點加個會議行程</string>
     <!-- 空对话推广卡上的一句话说明;完整提示词点了才填进输入框 -->
     <string name="chat_example_github_star_blurb">支持一下 NOSIH 開源專案</string>
-    <string name="chat_example_follow_blurb">去小紅書關注，再進群交流</string>
+    <string name="chat_example_follow_blurb">讓 NOSIH 自動幫你安排日常</string>
     <string name="chat_example_group_summary_blurb">一句話看完內測群今天聊了啥</string>
     <string name="chat_example_share_title">把 NOSIH 分享給朋友</string>
     <string name="chat_example_share_blurb">推薦給用得上的朋友</string>
-    <string name="chat_example_share">把 NOSIH 的專案連結 https://github.com/nosih/engine 分享給一位朋友，告訴他 NOSIH 能幫人操作手機</string>
+    <string name="chat_example_share">把 NOSIH 的專案連結 https://github.com/rmn2178/nosih 分享給一位朋友，告訴他 NOSIH 能幫人操作手機</string>
     <string name="chat_video">影片</string>
     <string name="chat_video_play">播放</string>
     <string name="chat_editing_message">正在編輯訊息</string>

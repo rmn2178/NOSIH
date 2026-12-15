@@ -43,6 +43,8 @@ internal enum class SettingsRequirement {
     ModelSubPages,
     /** Android 16+ 的实时任务通知。 */
     LiveTaskUpdates,
+    /** 外部应用定时广播接收器已注册、导出且启用。 */
+    ExternalSchedule,
 }
 
 /**

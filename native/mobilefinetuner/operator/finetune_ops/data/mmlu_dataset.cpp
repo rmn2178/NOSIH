@@ -377,18 +377,12 @@ void MMLUDataset::encode_sample(const MMLUSample& sample,
     
     size_t prompt_len = prompt_ids.size();
     
-    // For causal LM we predict input_ids[i+1], so:
-    // labels[prompt_len - 1] = answer_token_id (predict the answer)
-    // In practice answer tokens are at full_ids[prompt_len] or later.
-    //
-    // Simplified: place answer tokens on labels starting at the last prompt position
-    if (prompt_len > 0 && prompt_len <= input_ids.size()) {
-        // Locate answer tokens (in full_ids starting at prompt_len)
+    // lm_cross_entropy performs the causal shift internally (logits[t] predicts
+    // labels[t+1]), matching WikiText2Dataset. Keep labels aligned 1-to-1 with
+    // input_ids and supervise only answer token positions.
+    if (prompt_len <= input_ids.size()) {
         for (size_t i = prompt_len; i < full_ids.size(); ++i) {
-            // Set label: position i-1 predicts token at position i
-            if (i - 1 < labels.size()) {
-                labels[i - 1] = full_ids[i];
-            }
+            labels[i] = full_ids[i];
         }
     }
 }

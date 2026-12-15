@@ -30,16 +30,19 @@ object ReadOnlySql {
         val first = FIRST_WORD.find(code)?.value?.uppercase()
         if (first != "SELECT" && first != "WITH") return "not_select"
         if (FORBIDDEN.containsMatchIn(code)) return "forbidden_keyword"
-        // 引号里的内容也算：SQLite 认 '_mika_log'、"_mika_log" 作表名，pragma_table_info('_mika_log') 也能读结构；
-        // 字面量里写 _mika_（如 LIKE '%_mika_%'）跟着被拒，可以接受，注释不算
+        // 引号与方括号/反引号里的内容也算：SQLite 认 '_mika_log'、"_mika_log"、[_mika_log]、`_mika_log` 作表名，
+        // pragma_table_info('_mika_log') 也能读结构；字面量里写 _mika_（如 LIKE '%_mika_%'）跟着被拒，可以接受，注释不算
         if ((listOf(code) + scanned.quoted).any { INTERNAL in it.lowercase() }) return "internal_table"
         return null
     }
 
-    /** [code] 是去掉注释、单引号字面量和双引号标识符（都换成空格）后的语句；[quoted] 是单、双引号里的内容。 */
+    /** [code] 是去掉注释、单/双引号、反引号及方括号标识符（都换成空格）后的语句；[quoted] 是这些引号/括号里的内容。 */
     private class Scanned(val code: String, val quoted: List<String>)
 
-    /** 按 SQLite 的词法去掉 `--` 行注释、块注释、单引号字面量和双引号标识符（两个引号连写是转义）；有没关上的返回 null。 */
+    /**
+     * 按 SQLite 的词法去掉 `--` 行注释、块注释、单引号字面量，以及双引号、反引号（两个连写是转义）和方括号 `[...]` 标识符；
+     * 有没关上的返回 null。
+     */
     private fun strip(sql: String): Scanned? {
         val code = StringBuilder(sql.length)
         val quoted = mutableListOf<String>()
@@ -59,7 +62,14 @@ object ReadOnlySql {
                     i = end + 2
                     code.append(' ')
                 }
-                c == '\'' || c == '"' -> {
+                c == '[' -> {
+                    val end = sql.indexOf(']', i + 1)
+                    if (end < 0) return null
+                    quoted += sql.substring(i + 1, end)
+                    i = end + 1
+                    code.append(' ')
+                }
+                c == '\'' || c == '"' || c == '`' -> {
                     val body = StringBuilder()
                     var j = i + 1
                     while (true) {

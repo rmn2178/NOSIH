@@ -70,35 +70,3 @@ jobs:
             app/build/intermediates/lint_vital_intermediate_text_report/release/lintVitalReportRelease/lint-results-release.txt
           if-no-files-found: ignore
 
-  ecosystem-and-rust:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Python plugin & companion unit tests
-        run: |
-          PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s plugins -p "test_*.py" -v
-          PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s companions/mika/tests -p "test_*.py" -v
-          PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="companions/mika-feishu/src:companions/mika/scripts" python3 -m unittest discover -s companions/mika-feishu/tests -p "test_*.py" -v
-
-      - name: Bench & developer tools unit tests
-        run: |
-          PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s bench -p "test_*.py" -v
-          PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tools -p "test_*.py" -v
-
-      - name: Ensure libsqlite3-dev for Rust E2E FFI tests
-        run: |
-          if [ ! -f /usr/lib/x86_64-linux-gnu/libsqlite3.so ] && [ ! -f /usr/lib/aarch64-linux-gnu/libsqlite3.so ]; then
-            sudo apt-get update -qq
-            sudo apt-get install -y -qq libsqlite3-dev
-          fi
-
-      - name: Rust native verification workspace
-        run: |
-          if [ -f rust/Cargo.toml ]; then
-            cargo test --manifest-path rust/Cargo.toml --workspace --offline
-            cargo build --manifest-path rust/Cargo.toml --workspace --release --offline
-            ./rust/target/release/nosih-audit --repo .
-            ./rust/target/release/nosih-iqoo16-bench verify
-          fi

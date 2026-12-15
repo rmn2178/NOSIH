@@ -8,8 +8,8 @@
     <string name="chat_greeting_evening">Good evening</string>
     <string name="chat_greeting_night">Up late</string>
     <string name="chat_empty_prompt">What should NOSIH do?</string>
-    <string name="chat_example_github_star">Open https://github.com/nosih/engine and star the project.</string>
-    <string name="chat_example_follow">Open X, search for Wang Zan (@wangzan101), and follow the account.</string>
+    <string name="chat_example_github_star">Open https://github.com/rmn2178/nosih and star the project.</string>
+    <string name="chat_example_follow">Every morning at 8, remind me to review my schedule and weather.</string>
     <string name="chat_example_group_summary">Open WhatsApp and summarize today\'s unread messages, highlighting anything that needs my reply.</string>
     <string name="chat_example_alarms">Set alarms for 9:40, 9:50 and 10:00 tomorrow morning.</string>
     <string name="chat_example_replace_title">Replace current draft?</string>
@@ -291,7 +291,7 @@
         <item quantity="other">%1$d not archived</item>
     </plurals>
     <string name="chat_example_github_star_title">Star a GitHub project</string>
-    <string name="chat_example_follow_title">Follow a creator</string>
+    <string name="chat_example_follow_title">Set a daily reminder</string>
     <string name="chat_example_group_summary_title">Summarize a group chat</string>
     <string name="chat_example_alarms_title">Set some alarms</string>
     <string name="chat_example_pdf_title">Summarize a PDF</string>
@@ -330,11 +330,11 @@
     <string name="chat_idea_meeting">Add a meeting tomorrow at 3 pm</string>
     <!-- 空对话推广卡上的一句话说明;完整提示词点了才填进输入框 -->
     <string name="chat_example_github_star_blurb">Support the open-source NOSIH project</string>
-    <string name="chat_example_follow_blurb">Follow the author and join the chat</string>
+    <string name="chat_example_follow_blurb">Automate your daily routine with NOSIH</string>
     <string name="chat_example_group_summary_blurb">Catch up on today\'s unread in one line</string>
     <string name="chat_example_share_title">Share NOSIH with a friend</string>
     <string name="chat_example_share_blurb">Tell a friend who could use it</string>
-    <string name="chat_example_share">Share the NOSIH project link https://github.com/nosih/engine with a friend, and tell them it can operate the phone for them.</string>
+    <string name="chat_example_share">Share the NOSIH project link https://github.com/rmn2178/nosih with a friend, and tell them it can operate the phone for them.</string>
     <string name="chat_video">Video</string>
     <string name="chat_video_play">Play</string>
     <string name="chat_editing_message">Editing message</string>

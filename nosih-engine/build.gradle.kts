@@ -44,8 +44,6 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    sourceSets.getByName("androidTest").assets.srcDir(rootProject.file("eval/tasks"))
-
     buildFeatures {
         compose = true
         aidl = true

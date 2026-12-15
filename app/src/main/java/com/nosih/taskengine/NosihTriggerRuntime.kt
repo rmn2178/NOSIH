@@ -5,8 +5,10 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.os.BatteryManager
 import android.os.Build
+import androidx.core.content.ContextCompat
 import com.nosih.core.run.RunOrigin
 import com.nosih.core.run.RunProvenance
 import com.nosih.core.run.Attendance
@@ -31,6 +33,7 @@ import com.nosih.core.trigger.normalizedCalendarTimes
 import com.nosih.core.trigger.reopenedIfRanAndMoved
 import com.nosih.core.trigger.rescheduledTo
 import com.nosih.core.trigger.revertFire
+import com.nosih.core.trigger.slotTaken
 import com.nosih.core.trigger.upcoming
 import com.nosih.core.workspace.AtomicFiles
 import com.nosih.privacy.EncryptedStorageCodec
@@ -89,6 +92,7 @@ class EncryptedFileTriggerStore(
     private var memory = MemoryTriggerStore()
     private val constraints = linkedMapOf<String, TriggerRuntimeConstraints>()
     @Volatile private var lastZoneId: String = ZoneId.systemDefault().id
+    @Volatile var canRunCharging: () -> Boolean = { true }
 
     init {
         load()
@@ -138,7 +142,11 @@ class EncryptedFileTriggerStore(
 
     override fun claimDue(nowMs: Long, eligible: (TriggerDefinition) -> Boolean): List<TriggerWindow> =
         synchronized(lock) {
-            val claimed = memory.claimDue(nowMs, eligible)
+            // Keep uncharged charging-required triggers unclaimed/retryable instead of consuming
+            // their slot and marking them terminally Skipped.
+            val claimed = memory.claimDue(nowMs) { def ->
+                (!(constraints[def.id]?.requireCharging == true) || canRunCharging()) && eligible(def)
+            }
             if (claimed.isNotEmpty()) persistLocked()
             claimed
         }
@@ -243,6 +251,22 @@ class NosihTriggerRuntime(
     private val _nextAlarmAtMs = MutableStateFlow<Long?>(null)
     val nextAlarmAtMs: StateFlow<Long?> = _nextAlarmAtMs.asStateFlow()
 
+    @Volatile private var powerReceiverRegistered = false
+    private val powerConnectedReceiver = object : BroadcastReceiver() {
+        override fun onReceive(ctx: Context?, intent: Intent?) {
+            if (intent?.action == Intent.ACTION_POWER_CONNECTED) {
+                val pending = goAsync()
+                CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+                    try {
+                        onAlarmFired()
+                    } finally {
+                        pending.finish()
+                    }
+                }
+            }
+        }
+    }
+
     private val engine: TriggerEngine = TriggerEngine(
         store = store,
         scheduleAlarm = ::scheduleAlarmAt,
@@ -253,7 +277,9 @@ class NosihTriggerRuntime(
     )
 
     init {
+        store.canRunCharging = { isDeviceCharging() }
         activeRuntime = this
+        registerPowerReceiver()
         publishState()
     }
 
@@ -275,9 +301,17 @@ class NosihTriggerRuntime(
     /** Invoked by [NosihTriggerAlarmReceiver] when an alarm fires or power/idle state changes. */
     fun onAlarmFired() {
         val now = nowMs()
-        // Check charging constraints before claiming; eligible triggers fire via TriggerEngine.
+        // Charging constraints are enforced in store.claimDue() so uncharged triggers stay deferred
+        // and retryable until power is connected or the retry backoff expires.
         engine.fire(now)
         publishState()
+    }
+
+    /** Cancels any armed AlarmManager trigger wake and unregisters dynamic receivers (used on FullWipe). */
+    fun cancelAlarms() {
+        _nextAlarmAtMs.value = null
+        cancelPendingAlarms(appContext)
+        unregisterPowerReceiver()
     }
 
     /**
@@ -579,7 +613,9 @@ class NosihTriggerRuntime(
     private fun dispatchTriggerWindowInternal(def: TriggerDefinition, window: TriggerWindow): Boolean {
         val extra = store.constraintsOf(def.id)
         if (extra.requireCharging && !isDeviceCharging()) {
-            store.mark(window.key, TriggerWindowState.Skipped, "charging_required")
+            // Keep uncharged windows retryable/deferred rather than terminal TriggerWindowState.Skipped.
+            store.mark(window.key, TriggerWindowState.Unknown, "deferred_charging_required")
+            scheduleAlarmAt(nowMs() + CHARGING_RETRY_MS)
             return false
         }
 
@@ -620,14 +656,34 @@ class NosihTriggerRuntime(
     }
 
     private fun scheduleAlarmAt(atMs: Long?) {
-        _nextAlarmAtMs.value = atMs
+        val now = nowMs()
+        val effectiveAtMs = if (atMs != null && !isDeviceCharging() && atMs <= now + MIN_ALARM_LEAD_MS) {
+            val windows = store.windows()
+            val candidates = store.all().filter { it.enabled && !it.slotTaken(windows) }
+            val hasDueChargingBlocked = candidates.any { def ->
+                store.constraintsOf(def.id).requireCharging &&
+                    def.nextAtMs <= now &&
+                    def.executionAtOrAfter(now) <= now
+            }
+            if (hasDueChargingBlocked) {
+                val nextRunnableAt = candidates
+                    .filter { def -> !store.constraintsOf(def.id).requireCharging }
+                    .minOfOrNull { def -> def.executionAtOrAfter(maxOf(now, def.nextAtMs)) }
+                minOf(nextRunnableAt ?: Long.MAX_VALUE, now + CHARGING_RETRY_MS)
+            } else {
+                atMs
+            }
+        } else {
+            atMs
+        }
+        _nextAlarmAtMs.value = effectiveAtMs
         val am = alarmManager ?: return
         val pi = alarmPendingIntent(appContext)
-        if (atMs == null) {
+        if (effectiveAtMs == null) {
             am.cancel(pi)
             return
         }
-        val triggerTime = atMs.coerceAtLeast(nowMs() + MIN_ALARM_LEAD_MS)
+        val triggerTime = effectiveAtMs.coerceAtLeast(now + MIN_ALARM_LEAD_MS)
         runCatching {
             if (canScheduleExactAlarms()) {
                 am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerTime, pi)
@@ -637,6 +693,25 @@ class NosihTriggerRuntime(
         }.onFailure {
             runCatching { am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerTime, pi) }
         }
+    }
+
+    private fun registerPowerReceiver() {
+        if (powerReceiverRegistered) return
+        runCatching {
+            ContextCompat.registerReceiver(
+                appContext,
+                powerConnectedReceiver,
+                IntentFilter(Intent.ACTION_POWER_CONNECTED),
+                ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
+            powerReceiverRegistered = true
+        }
+    }
+
+    private fun unregisterPowerReceiver() {
+        if (!powerReceiverRegistered) return
+        runCatching { appContext.unregisterReceiver(powerConnectedReceiver) }
+        powerReceiverRegistered = false
     }
 
     private fun canScheduleExactAlarms(): Boolean =
@@ -660,11 +735,18 @@ class NosihTriggerRuntime(
     companion object {
         const val ACTION_TRIGGER_ALARM = "com.nosih.taskengine.ACTION_TRIGGER_ALARM"
         private const val IDLE_RETRY_MS = 60_000L
+        private const val CHARGING_RETRY_MS = 15 * 60_000L
         private const val MIN_ALARM_LEAD_MS = 1_000L
         private const val ALARM_REQUEST_CODE = 5101
 
         @Volatile
         var activeRuntime: NosihTriggerRuntime? = null
+
+        internal fun cancelPendingAlarms(context: Context) {
+            val app = context.applicationContext ?: context
+            val am = app.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+            runCatching { am.cancel(alarmPendingIntent(app)) }
+        }
 
         internal fun alarmPendingIntent(context: Context): PendingIntent {
             val intent = Intent(context, NosihTriggerAlarmReceiver::class.java).apply {

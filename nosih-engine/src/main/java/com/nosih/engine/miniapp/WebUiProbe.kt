@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import android.view.View
 import android.webkit.ConsoleMessage
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -47,6 +48,7 @@ class WebUiProbe(context: Context) : UiProbe {
 
     private suspend fun run(manifest: MiniAppManifest, dir: File): List<String> {
         val errors = mutableListOf<String>()
+        var renderGone = false
         val web = WebView(app)
         try {
             val density = app.resources.displayMetrics.density
@@ -77,6 +79,16 @@ class WebUiProbe(context: Context) : UiProbe {
                         errors += "blocked request to ${request.url}: the page cannot use the network unless the manifest declares uses: net"
                     }
                 }
+
+                override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                    renderGone = true
+                    errors += "render process gone"
+                    runCatching {
+                        view.stopLoading()
+                        view.destroy()
+                    }
+                    return true
+                }
             }
             web.webChromeClient = object : WebChromeClient() {
                 override fun onConsoleMessage(m: ConsoleMessage): Boolean {
@@ -90,10 +102,12 @@ class WebUiProbe(context: Context) : UiProbe {
             }
             web.loadUrl(MiniAppWebSetup.entryUrl(manifest))
             delay(WAIT_MS)
-            errors += collected(web) ?: listOf("the page did not respond within ${WAIT_MS / 1000} s (a script may be stuck in a loop)")
+            if (!renderGone) {
+                errors += collected(web) ?: listOf("the page did not respond within ${WAIT_MS / 1000} s (a script may be stuck in a loop)")
+            }
         } finally {
-            web.stopLoading()
-            web.destroy()
+            runCatching { web.stopLoading() }
+            runCatching { web.destroy() }
         }
         return errors.distinct()
     }

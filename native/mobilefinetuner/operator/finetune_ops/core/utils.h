@@ -15,6 +15,10 @@
 #include <random>
 #include <memory>
 #include <chrono>
+#include <functional>
+#include <future>
+#include <type_traits>
+#include <utility>
 
 namespace ops {
 namespace utils {
@@ -108,12 +112,24 @@ public:
     ~ThreadPool();
 
     template<typename F, typename... Args>
-    auto submit(F&& f, Args&&... args);
+    auto submit(F&& f, Args&&... args) {
+        using return_type = std::invoke_result_t<F, Args...>;
+
+        auto task = std::make_shared<std::packaged_task<return_type()>>(
+            std::bind(std::forward<F>(f), std::forward<Args>(args)...)
+        );
+
+        auto future = task->get_future();
+        enqueue([task]() { (*task)(); });
+        return future;
+    }
 
     void wait_all();
     size_t get_num_threads() const;
 
 private:
+    void enqueue(std::function<void()> task);
+
     class Impl;
     std::unique_ptr<Impl> impl_;
 };

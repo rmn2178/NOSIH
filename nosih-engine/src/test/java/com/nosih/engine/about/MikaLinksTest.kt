@@ -13,7 +13,7 @@ class MikaLinksTest {
     @Test
     fun fieldsPrefillVersionModelAndSystem() {
         val f = MikaLinks.issueFields(device)
-        assertEquals("0.1.0 (65fcf92)", f["mika-version"])
+        assertEquals("0.1.0 (65fcf92)", f["nosih-version"])
         assertEquals("Google Pixel 8", f["model"])
         assertEquals("14 (SDK 34)", f["system"])
     }
@@ -28,7 +28,7 @@ class MikaLinksTest {
     @Test
     fun issueUrlOpensBugTemplateEncoded() {
         val url = MikaLinks.issueUrl(device)
-        assertTrue(url.startsWith("https://github.com/wangzan101/Mika/issues/new?template=bug_report.yml&"))
+        assertTrue(url.startsWith("https://github.com/rmn2178/nosih/issues/new?template=bug_report.yml&"))
         val query = url.substringAfter('?')
         assertFalse("no raw spaces or newlines", query.any { it == ' ' || it == '\n' || it == '+' })
         URI(url)

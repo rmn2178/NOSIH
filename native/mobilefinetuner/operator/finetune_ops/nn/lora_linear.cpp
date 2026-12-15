@@ -20,6 +20,7 @@
 #include <cstdlib>
 #include <iostream>
 #include <algorithm>
+#include <limits>
 #include <stdexcept>
 
 #if defined(__aarch64__)
@@ -83,17 +84,27 @@ struct AddColumnsBackward : BackwardFunction {
 };
 
 TensorPtr add_lora_columns(const TensorPtr& base, const TensorPtr& delta, int64_t offset) {
-    if (base->ndim() != 3 || delta->ndim() != 3 || base->dtype() != kFloat32 ||
-        delta->dtype() != kFloat32 || base->shape()[0] != delta->shape()[0] ||
-        base->shape()[1] != delta->shape()[1] || offset < 0 ||
-        offset + delta->shape()[2] > base->shape()[2])
+    if (!base || !delta || base->ndim() < 2 || delta->ndim() != base->ndim() ||
+        base->dtype() != kFloat32 || delta->dtype() != kFloat32) {
         throw std::invalid_argument("Invalid LoRA subcolumn update");
-    auto output = zeros(base->shape(), kFloat32, base->device());
+    }
+    const auto& bshape = base->shape();
+    const auto& dshape = delta->shape();
+    for (size_t i = 0; i + 1 < bshape.size(); ++i) {
+        if (bshape[i] != dshape[i]) {
+            throw std::invalid_argument("Invalid LoRA subcolumn update");
+        }
+    }
+    const int64_t columns = bshape.back();
+    const int64_t width = dshape.back();
+    if (offset < 0 || offset + width > columns) {
+        throw std::invalid_argument("Invalid LoRA subcolumn update");
+    }
+    auto output = zeros(bshape, kFloat32, base->device());
     if (base->numel() > 0) {
         std::memcpy(output->data<float>(), base->data<float>(), static_cast<size_t>(base->numel()) * sizeof(float));
     }
-    const int64_t columns = base->shape()[2], width = delta->shape()[2],
-                  rows = base->shape()[0] * base->shape()[1];
+    const int64_t rows = (columns > 0) ? (base->numel() / columns) : 0;
     float* LORA_RESTRICT out_base = output->data<float>();
     const float* LORA_RESTRICT delta_base = delta->data<float>();
     for (int64_t row = 0; row < rows; ++row) {
@@ -295,7 +306,12 @@ struct LoRADeltaBackward : public BackwardFunction {
         : x_(x), A_eff_(A_eff), B_eff_(B_eff), A_orig_(A_orig), B_orig_(B_orig),
           scale_(scale), a_transposed_(a_t), b_transposed_(b_t), debug_name_(dbg_name) {
         const auto& xs = x_->shape();
-        batch_ = xs[0]; seq_ = xs[1]; in_dim_ = xs[2];
+        if (xs.size() < 2) {
+            throw std::runtime_error("LoRADeltaBackward: input rank must be >= 2");
+        }
+        in_dim_ = xs.back();
+        batch_ = (in_dim_ > 0) ? (x_->numel() / in_dim_) : 0;
+        seq_ = 1;
         rank_ = A_eff_->shape()[1];
         out_dim_ = B_eff_->shape()[1];
     }
@@ -303,8 +319,8 @@ struct LoRADeltaBackward : public BackwardFunction {
     std::vector<TensorPtr> apply(const TensorPtr& grad_output) override {
         const bool debug = std::getenv("LORA_LINEAR_TEST_DEBUG") != nullptr;
         const auto& gos = grad_output->shape();
-        if (gos.size() != 3) {
-            throw std::runtime_error("LoRADeltaBackward: grad_output rank must be 3");
+        if (gos.size() < 2 || gos.back() != out_dim_) {
+            throw std::runtime_error("LoRADeltaBackward: incompatible grad_output shape");
         }
         int64_t N = batch_ * seq_;
 
@@ -421,7 +437,7 @@ struct LoRADeltaBackward : public BackwardFunction {
                     gi_row[d] = static_cast<float>(sum);
                 }
             }
-            grad_input = reshape(grad_in, {batch_, seq_, in_dim_});
+            grad_input = reshape(grad_in, x_->shape());
         }
 
         if (debug) {
@@ -466,24 +482,44 @@ struct LoRADeltaBackward : public BackwardFunction {
 // ---------------------------------------------------------------------------
 struct QuantBaseMatmulBackward : public BackwardFunction {
     TensorPtr x_;
-    const std::vector<block_q8_0>* wq_;
+    std::shared_ptr<const std::vector<block_q8_0>> wq_;
     int64_t m_, k_;
 
     QuantBaseMatmulBackward(const TensorPtr& x,
-                            const std::vector<block_q8_0>* wq,
+                            std::shared_ptr<const std::vector<block_q8_0>> wq,
                             int64_t m, int64_t k)
-        : x_(x), wq_(wq), m_(m), k_(k) {}
+        : x_(x), wq_(std::move(wq)), m_(m), k_(k) {}
 
     std::vector<TensorPtr> apply(const TensorPtr& grad_output) override {
-        if (k_ % Q8_0_BLOCK_SIZE != 0) {
+        if (!x_ || !grad_output || !wq_) {
+            throw std::runtime_error("QuantBaseMatmulBackward: null tensor or quantized weight");
+        }
+        if (m_ <= 0 || k_ <= 0 || k_ % Q8_0_BLOCK_SIZE != 0) {
             throw std::runtime_error(
-                "QuantBaseMatmulBackward: K must be a multiple of 32");
+                "QuantBaseMatmulBackward: invalid dimensions (M > 0 and K must be a positive multiple of 32)");
+        }
+        if (grad_output->dtype() != DType::kFloat32) {
+            throw std::runtime_error(
+                "QuantBaseMatmulBackward: grad_output must be kFloat32");
+        }
+        if (grad_output->numel() % m_ != 0) {
+            throw std::runtime_error(
+                "QuantBaseMatmulBackward: grad_output numel is not divisible by M");
+        }
+        const int64_t n = grad_output->numel() / m_;
+        if (n * k_ != x_->numel()) {
+            throw std::runtime_error(
+                "QuantBaseMatmulBackward: grad_output rows do not match input x shape");
+        }
+        const size_t expected_blocks =
+            static_cast<size_t>(m_) * static_cast<size_t>(k_ / Q8_0_BLOCK_SIZE);
+        if (wq_->size() < expected_blocks) {
+            throw std::runtime_error(
+                "QuantBaseMatmulBackward: quantized weight buffer is smaller than expected");
         }
 
-        const int64_t n = grad_output->numel() / m_;
         const float* g = grad_output->data<float>();
-
-        auto grad_x = zeros({n, k_}, DType::kFloat32, grad_output->device());
+        auto grad_x = zeros(x_->shape(), DType::kFloat32, grad_output->device());
         float* gx = grad_x->data<float>();
 
         matmul_q8_0_rhs_T(g, wq_->data(), gx, n, m_, k_);
@@ -501,9 +537,16 @@ bool LoRALinear::quantize_base_weight_q8_0(bool allow_skip) {
     if (W_->ndim() != 2) {
         throw std::runtime_error("quantize_base_weight_q8_0: W_ must be 2D");
     }
+    if (W_->dtype() != DType::kFloat32) {
+        throw std::runtime_error("quantize_base_weight_q8_0: W_ must be kFloat32");
+    }
 
     const int64_t K = W_->shape()[0];   // in_features
     const int64_t M = W_->shape()[1];   // out_features
+    if (K <= 0 || M <= 0 || K > std::numeric_limits<int>::max() / M) {
+        throw std::runtime_error(
+            "quantize_base_weight_q8_0: weight shape invalid or element count exceeds INT_MAX");
+    }
     const int64_t n = K * M;
 
     // The fused kernel keeps the quantized buffer row-major [M, K] so that, for
@@ -525,13 +568,13 @@ bool LoRALinear::quantize_base_weight_q8_0(bool allow_skip) {
         }
         std::cerr << "[WARN] " << msg << std::endl;
         is_quantized_ = false;
-        quantized_weight_.clear();
+        quantized_weight_ = std::make_shared<std::vector<block_q8_0>>();
         quantized_numel_ = 0;
         return false;
     }
 
-    quantized_numel_ = n;
-    quantized_weight_.resize(static_cast<size_t>(n / Q8_0_BLOCK_SIZE));
+    auto new_blocks = std::make_shared<std::vector<block_q8_0>>(
+        static_cast<size_t>(n / Q8_0_BLOCK_SIZE));
 
     // W_ is stored [K, M]; the Q8_0 buffer we build is [M, K] (transposed).
     // Transposing here is a one-off O(K*M) layout change and lets every
@@ -552,8 +595,10 @@ bool LoRALinear::quantize_base_weight_q8_0(bool allow_skip) {
         }
     }
 
-    quantize_row_q8_0_ref(w_t.data(), quantized_weight_.data(), static_cast<int>(n));
+    quantize_row_q8_0_ref(w_t.data(), new_blocks->data(), static_cast<int>(n));
 
+    quantized_weight_ = std::move(new_blocks);
+    quantized_numel_ = n;
     is_quantized_ = true;
     q8_k_ = K;
     q8_m_ = M;
@@ -569,7 +614,7 @@ void LoRALinear::adopt_quantized_weight(int64_t K, int64_t M,
     if (static_cast<int64_t>(blocks.size()) != (K / Q8_0_BLOCK_SIZE) * M) {
         throw std::runtime_error("adopt_quantized_weight: block count does not match K*M/32");
     }
-    quantized_weight_ = std::move(blocks);
+    quantized_weight_ = std::make_shared<std::vector<block_q8_0>>(std::move(blocks));
     quantized_numel_ = K * M;
     q8_k_ = K;
     q8_m_ = M;
@@ -615,6 +660,7 @@ void LoRALinear::clear_lora() {
     slices_.clear();
     merged_ = false;
     merge_backup_.clear();
+    merge_backup_q8_.reset();
 }
 
 std::vector<std::pair<std::string, TensorPtr>> LoRALinear::debug_params() const {
@@ -631,6 +677,9 @@ TensorPtr LoRALinear::forward(const TensorPtr& x) const {
     // A layer has no fp32 base in two situations: the frozen-weight offload
     // feature released it, or this layer was loaded from a Q8_0 checkpoint and
     // carries int8 blocks instead. Only the former is an error.
+    if (!x || x->ndim() < 2) {
+        throw std::invalid_argument("LoRALinear::forward: input x must be non-null with ndim >= 2");
+    }
     if (!W_ && !is_quantized_) {
         throw std::logic_error("LoRALinear base is offloaded; reload before forward");
     }
@@ -677,7 +726,9 @@ TensorPtr LoRALinear::forward(const TensorPtr& x) const {
     // stays on the fp32 path -- quantize_base_weight_q8_0() refuses to mark such
     // a layer as quantized (see its allow_skip handling).
     const bool can_use_fused =
-        is_quantized_ && q8_k_ > 0 && (q8_k_ % Q8_0_BLOCK_SIZE == 0);
+        is_quantized_ && quantized_weight_ && !quantized_weight_->empty() &&
+        q8_k_ > 0 && q8_m_ > 0 && (q8_k_ % Q8_0_BLOCK_SIZE == 0) &&
+        x->dtype() == DType::kFloat32 && x->shape().back() == q8_k_;
 
     TensorPtr y;
     if (can_use_fused) {
@@ -728,7 +779,7 @@ TensorPtr LoRALinear::forward(const TensorPtr& x) const {
         const double pg_t3 = prof ? pg_now() : 0.0;
         static const char* tile_env = std::getenv("QLORA_TILE_ROWS");
         const int64_t tile_rows = tile_env ? std::atoll(tile_env) : 128;
-        matmul_q8_0_q8_0_tiled(x_q8.data(), quantized_weight_.data(),
+        matmul_q8_0_q8_0_tiled(x_q8.data(), quantized_weight_->data(),
                                y2d->data<float>(), n, m, k, tile_rows);
         const double pg_t4 = prof ? pg_now() : 0.0;
 
@@ -737,7 +788,7 @@ TensorPtr LoRALinear::forward(const TensorPtr& x) const {
             // dequantize-then-fp32 matmul.
             const double ta0 = pg_now();
             std::vector<float> w_deq(static_cast<size_t>(m) * k);
-            dequantize_row_q8_0(quantized_weight_.data(), w_deq.data(),
+            dequantize_row_q8_0(quantized_weight_->data(), w_deq.data(),
                                 static_cast<int>(m * k));
             auto w_eff = std::make_shared<Tensor>(
                 std::vector<int64_t>{m, k}, w_deq.data(), kFloat32, kCPU, true);
@@ -771,18 +822,13 @@ TensorPtr LoRALinear::forward(const TensorPtr& x) const {
         // set_grad_fn is honoured by both the new autograd engine and the
         // legacy path (see autograd_engine.cpp), and needs no access to the
         // engine-internal register_backward().
-        if (x->requires_grad()) {
+        if (autograd::Engine::instance().is_enabled() && x->requires_grad()) {
             y2d->set_requires_grad(true);
+            std::shared_ptr<const std::vector<block_q8_0>> wq_ref = quantized_weight_;
             auto backward_fn =
-                std::make_shared<QuantBaseMatmulBackward>(x, &quantized_weight_, m, k);
+                std::make_shared<QuantBaseMatmulBackward>(x, std::move(wq_ref), m, k);
             // Register the node with the engine so the dL/dx it returns is
             // actually routed to x.
-            //
-            // set_grad_fn() is NOT enough here: a tensor built by zeros() has no
-            // input edges, so the engine takes the legacy branch (calls the
-            // lambda once and ignores what it returns). The result was that the
-            // frozen-weight path contributed NOTHING to dL/dx -- only the LoRA
-            // branch did -- which silently degraded every quantized training run.
             ops::autograd::Engine::instance().register_node(y2d, {x}, backward_fn);
         }
 
@@ -828,13 +874,12 @@ TensorPtr LoRALinear::forward(const TensorPtr& x) const {
         const int64_t w0 = is_quantized_ ? q8_k_ : W_->shape()[0];
         const int64_t w1 = is_quantized_ ? q8_m_ : W_->shape()[1];
         const auto& x_shape = x->shape();
-        const int64_t batch = x_shape[0];
-        const int64_t seq = x_shape[1];
-        const int64_t in_dim = x_shape[2];
+        const int64_t in_dim = x_shape.back();
+        const int64_t leading_rows = (in_dim > 0) ? (x->numel() / in_dim) : 0;
         // Handle W_ shaped as either [out,in] or [in,out]
         const int64_t out_dim = (w1 == in_dim) ? w0 : (w0 == in_dim ? w1 : w0);
         // Hoist 2D reshape outside slice loop (avoids redundant nodes on multi-slice QKV layers)
-        auto X2d = reshape(lora_input, {batch * seq, in_dim}); // [N, in]
+        auto X2d = (x_shape.size() == 2) ? lora_input : reshape(lora_input, {leading_rows, in_dim}); // [N, in]
 
         for (const auto& slice : slices_) {
             if (!slice.A->requires_grad()) {
@@ -875,7 +920,9 @@ TensorPtr LoRALinear::forward(const TensorPtr& x) const {
             }
             log_shape("delta matmul", xA2d, slice.B);
             auto delta2d = b_transposed ? matmul_rhs_T(xA2d, slice.B) : matmul(xA2d, slice.B); // [N, out_slice]
-            auto delta = reshape(delta2d, {batch, seq, slice_out_dim});
+            std::vector<int64_t> delta_shape = x_shape;
+            delta_shape.back() = slice_out_dim;
+            auto delta = (delta_shape.size() == 2) ? delta2d : reshape(delta2d, delta_shape);
 
             if (slice.cols == out_dim && slice.col0 == 0) {
                 y = add(y, delta);
@@ -891,6 +938,13 @@ TensorPtr LoRALinear::forward(const TensorPtr& x) const {
 // Rebuild the Q8_0 blocks from an fp32 [K, M] buffer (transposed to [M, K]
 // first, which is the layout the quantized buffer uses).
 void LoRALinear::requantize_from_fp32(const float* w, int64_t K, int64_t M) {
+    if (!w || K <= 0 || M <= 0 || K % Q8_0_BLOCK_SIZE != 0) {
+        throw std::runtime_error("LoRALinear::requantize_from_fp32: invalid buffer or shape");
+    }
+    if (K > std::numeric_limits<int>::max() / M) {
+        throw std::runtime_error(
+            "LoRALinear::requantize_from_fp32: weight element count exceeds INT_MAX");
+    }
     const int64_t n = K * M;
     std::vector<float> w_t(static_cast<size_t>(n));
     constexpr int64_t TB = 32;
@@ -906,18 +960,27 @@ void LoRALinear::requantize_from_fp32(const float* w, int64_t K, int64_t M) {
             }
         }
     }
-    quantize_row_q8_0_ref(w_t.data(), quantized_weight_.data(), static_cast<int>(n));
+    auto new_blocks = std::make_shared<std::vector<block_q8_0>>(
+        static_cast<size_t>(n / Q8_0_BLOCK_SIZE));
+    quantize_row_q8_0_ref(w_t.data(), new_blocks->data(), static_cast<int>(n));
+    quantized_weight_ = std::move(new_blocks);
+    quantized_numel_ = n;
+    q8_k_ = K;
+    q8_m_ = M;
 }
 
 // Materialise the quantized blocks as an fp32 [K, M] tensor.
 TensorPtr LoRALinear::dequantize_to_fp32() const {
+    if (!quantized_weight_ || quantized_weight_->empty()) {
+        throw std::runtime_error("LoRALinear::dequantize_to_fp32: quantized_weight_ is empty");
+    }
     const int64_t K = q8_k_;
     const int64_t M = q8_m_;
     const int64_t kb = K / Q8_0_BLOCK_SIZE;
     auto out = zeros({K, M}, DType::kFloat32, kCPU);
     std::vector<float> tmp(static_cast<size_t>(M) * K);
     for (int64_t o = 0; o < M; ++o) {
-        dequantize_row_q8_0(quantized_weight_.data() + o * kb,
+        dequantize_row_q8_0(quantized_weight_->data() + o * kb,
                             tmp.data() + o * K, static_cast<int>(K));
     }
     float* dst = out->data<float>();
@@ -945,12 +1008,25 @@ void LoRALinear::merge_to_base() {
     // forward() reads the blocks, so the adapter's contribution vanished while
     // `merged_` suppressed the LoRA branch, silently discarding the delta.
     if (is_quantized_) {
-        merge_backup_q8_ = quantized_weight_;
+        auto prev_q8 = quantized_weight_;
         if (W_) {
-            for (const auto& slice : slices_) {
-                apply_lora_delta_to_base(W_, slice, +1.0f);
+            if (W_->dtype() != DType::kFloat32) {
+                throw std::runtime_error("LoRALinear::merge_to_base: quantized layer base W_ must be kFloat32");
             }
-            requantize_from_fp32(W_->data<float>(), q8_k_, q8_m_);
+            auto merged_w = W_->clone();
+            for (const auto& slice : slices_) {
+                apply_lora_delta_to_base(merged_w, slice, +1.0f);
+            }
+            const size_t nbytes = tensor_nbytes(W_);
+            std::vector<uint8_t> backup(nbytes);
+            if (nbytes != 0) {
+                std::memcpy(backup.data(), W_->data_ptr(), nbytes);
+            }
+            requantize_from_fp32(merged_w->data<float>(), q8_k_, q8_m_);
+            merge_backup_ = std::move(backup);
+            if (nbytes != 0) {
+                std::memcpy(W_->data_ptr(), merged_w->data_ptr(), nbytes);
+            }
         } else {
             auto base = dequantize_to_fp32();
             for (const auto& slice : slices_) {
@@ -958,6 +1034,7 @@ void LoRALinear::merge_to_base() {
             }
             requantize_from_fp32(base->data<float>(), q8_k_, q8_m_);
         }
+        merge_backup_q8_ = std::move(prev_q8);
         merged_ = true;
         return;
     }
@@ -983,9 +1060,9 @@ void LoRALinear::unmerge_from_base() {
     if (!merged_ || slices_.empty()) return;
 
     // Restore the pre-merge Q8_0 blocks (and the fp32 base if it was touched).
-    if (is_quantized_ && !merge_backup_q8_.empty()) {
-        quantized_weight_ = merge_backup_q8_;
-        merge_backup_q8_.clear();
+    if (is_quantized_ && merge_backup_q8_) {
+        quantized_weight_ = std::move(merge_backup_q8_);
+        merge_backup_q8_.reset();
         if (W_ && !merge_backup_.empty()) {
             const size_t nb = tensor_nbytes(W_);
             if (nb == merge_backup_.size()) {

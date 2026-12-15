@@ -2,6 +2,7 @@ package com.nosih.engine.export
 
 import android.content.Context
 import android.net.Uri
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
@@ -64,8 +65,13 @@ internal class HtmlPreviewSession(
 
             @Suppress("OVERRIDE_DEPRECATION")
             override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean = true
+
+            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                release()
+                return true
+            }
         }
-        loadUrl("$HTML_PREVIEW_ORIGIN/${Uri.encode(ExportNames.entryPath(preview.entry))}")
+        loadUrl("$HTML_PREVIEW_ORIGIN/${Uri.encode(ExportNames.entryPath(preview.entry), "/")}")
     }
 
     @Volatile
@@ -75,10 +81,10 @@ internal class HtmlPreviewSession(
     fun release() {
         if (isReleased) return
         isReleased = true
-        webView.stopLoading()
-        webView.clearHistory()
-        webView.removeAllViews()
-        webView.destroy()
+        runCatching { webView.stopLoading() }
+        runCatching { webView.clearHistory() }
+        runCatching { webView.removeAllViews() }
+        runCatching { webView.destroy() }
         preview.release()
     }
 }

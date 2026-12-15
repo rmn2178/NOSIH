@@ -1,18 +1,22 @@
 package com.nosih.core.cap.discord
 
+import com.nosih.core.net.PublicAddressPolicy
+import com.nosih.core.net.awaitBody
 import com.nosih.core.run.ChannelMarkup
 import com.nosih.core.run.ChannelText
 import kotlinx.coroutines.CancellationException
-import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
@@ -113,9 +117,16 @@ data class DiscordBotIdentity(
 class DiscordApi(
     private val http: OkHttpClient,
     private val baseUrl: String = DEFAULT_BASE_URL,
+    private val allowLoopbackForTest: Boolean = false,
 ) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = false }
     private val jsonMedia = "application/json; charset=utf-8".toMediaType()
+    private val attachmentDns = PublicAddressPolicy.guardedDns(http.dns, allowLoopback = allowLoopbackForTest)
+    private val attachmentHttp = http.newBuilder()
+        .dns(attachmentDns)
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .build()
 
     suspend fun verifyBot(rawToken: String): DiscordBotIdentity = withContext(Dispatchers.IO) {
         val token = sanitizeToken(rawToken)
@@ -203,7 +214,7 @@ class DiscordApi(
             .header("User-Agent", USER_AGENT)
             .post("".toRequestBody(null))
             .build()
-        http.newCall(req).execute().use { /* best-effort typing indicator */ }
+        http.newCall(req).awaitBody { /* best-effort typing indicator */ }
     }
 
     suspend fun sendMessage(
@@ -296,31 +307,69 @@ class DiscordApi(
         )
     }
 
+    private sealed interface AttachmentStep {
+        data class Done(val bytes: ByteArray) : AttachmentStep
+        data class Redirect(val next: HttpUrl) : AttachmentStep
+    }
+
+    private fun validateAttachmentUrl(raw: String): HttpUrl {
+        val parsed = raw.trim().toHttpUrlOrNull() ?: throw IOException("Invalid Discord attachment URL")
+        PublicAddressPolicy.refusal(parsed.toString(), allowLoopback = allowLoopbackForTest)?.let {
+            throw IOException(it)
+        }
+        val loopbackOk = allowLoopbackForTest && PublicAddressPolicy.isLoopbackHost(parsed.host)
+        if (!parsed.isHttps && !loopbackOk) {
+            throw IOException("Discord attachment URL must use HTTPS")
+        }
+        return parsed
+    }
+
     suspend fun downloadAttachment(url: String, maxBytes: Long = MAX_DOWNLOAD_BYTES): ByteArray = withContext(Dispatchers.IO) {
-        val req = Request.Builder()
-            .url(url)
-            .header("User-Agent", USER_AGENT)
-            .get()
-            .build()
-        http.newCall(req).execute().use { res ->
-            if (!res.isSuccessful) throw DiscordApiException(res.code, message = "Discord attachment download failed (${res.code})")
-            val body = res.body ?: throw IOException("Empty attachment body")
-            val len = body.contentLength()
-            if (len > maxBytes) throw IOException("Attachment exceeds limit ($len > $maxBytes)")
-            val out = java.io.ByteArrayOutputStream()
-            val buf = ByteArray(16 * 1024)
-            var total = 0L
-            body.byteStream().use { input ->
-                while (true) {
-                    val read = input.read(buf)
-                    if (read <= 0) break
-                    total += read
-                    if (total > maxBytes) throw IOException("Attachment exceeds limit ($total > $maxBytes)")
-                    out.write(buf, 0, read)
+        var current = validateAttachmentUrl(url)
+        for (hop in 0..MAX_ATTACHMENT_REDIRECTS) {
+            PublicAddressPolicy.preValidateIfProxied(attachmentHttp, current, attachmentDns)
+            val req = Request.Builder()
+                .url(current)
+                .header("User-Agent", USER_AGENT)
+                .get()
+                .build()
+            val step = attachmentHttp.newCall(req).awaitBody { res ->
+                if (res.code in REDIRECT_CODES) {
+                    val location = res.header("Location")
+                        ?: throw DiscordApiException(res.code, message = "Discord attachment download failed (${res.code})")
+                    val resolved = current.resolve(location)
+                        ?: throw IOException("Invalid Discord attachment redirect URL")
+                    val validated = validateAttachmentUrl(resolved.toString())
+                    AttachmentStep.Redirect(validated)
+                } else {
+                    if (!res.isSuccessful) throw DiscordApiException(res.code, message = "Discord attachment download failed (${res.code})")
+                    val body = res.body ?: throw IOException("Empty attachment body")
+                    val len = body.contentLength()
+                    if (len > maxBytes) throw IOException("Attachment exceeds limit ($len > $maxBytes)")
+                    val out = java.io.ByteArrayOutputStream()
+                    val buf = ByteArray(16 * 1024)
+                    var total = 0L
+                    body.byteStream().use { input ->
+                        while (true) {
+                            val read = input.read(buf)
+                            if (read <= 0) break
+                            total += read
+                            if (total > maxBytes) throw IOException("Attachment exceeds limit ($total > $maxBytes)")
+                            out.write(buf, 0, read)
+                        }
+                    }
+                    AttachmentStep.Done(out.toByteArray())
                 }
             }
-            out.toByteArray()
+            when (step) {
+                is AttachmentStep.Done -> return@withContext step.bytes
+                is AttachmentStep.Redirect -> {
+                    if (hop == MAX_ATTACHMENT_REDIRECTS) throw IOException("Too many Discord attachment redirects")
+                    current = step.next
+                }
+            }
         }
+        throw IOException("Too many Discord attachment redirects")
     }
 
     private suspend fun executeJsonWithRateLimit(req: Request): String {
@@ -338,10 +387,17 @@ class DiscordApi(
         }
     }
 
-    private fun executeJson(req: Request): String {
+    private suspend fun executeJson(req: Request): String {
         try {
-            http.newCall(req).execute().use { res ->
-                val raw = res.body?.string().orEmpty()
+            return http.newCall(req).awaitBody { res ->
+                val raw = res.body?.let { body ->
+                    val source = body.source()
+                    if (source.request(MAX_API_RESPONSE_BYTES + 1)) {
+                        throw IOException("Discord API response exceeds limit")
+                    }
+                    val charset = body.contentType()?.charset(Charsets.UTF_8) ?: Charsets.UTF_8
+                    source.readString(charset)
+                }.orEmpty()
                 if (res.code == 401 || res.code == 403) {
                     if (res.code == 401) throw DiscordAuthException("Discord bot token rejected (401)")
                 }
@@ -355,7 +411,7 @@ class DiscordApi(
                     }.getOrNull()
                     throw DiscordApiException(res.code, code, "Discord API ${res.code}: ${raw.take(200)}")
                 }
-                return raw
+                raw
             }
         } catch (e: CancellationException) {
             throw e
@@ -369,6 +425,9 @@ class DiscordApi(
         /** 雪花编号按数值比先后(位数多的更新,同位数按字典序)。 */
         val SNOWFLAKE_ORDER: Comparator<DiscordMessage> = compareBy({ it.id.length }, { it.id })
         const val MAX_DOWNLOAD_BYTES = 20L * 1024L * 1024L
+        const val MAX_API_RESPONSE_BYTES = 4L shl 20
+        private const val MAX_ATTACHMENT_REDIRECTS = 5
+        private val REDIRECT_CODES = setOf(301, 302, 303, 307, 308)
         private const val USER_AGENT = "DiscordBot (https://github.com/nosih-ai/NOSIH, 1.0)"
         private val TOKEN_PATTERN = Regex("^[A-Za-z0-9_-]{20,}\\.[A-Za-z0-9_-]{4,}\\.[A-Za-z0-9_-]{20,}$")
 

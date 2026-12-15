@@ -260,7 +260,7 @@ class SlackStoreAndChannelTest {
         try {
             val store = SlackStore(tmp.newFolder(), passthroughCipher).apply { saveAccount(sampleAccount()) }
             val channel = SlackChannel(
-                SlackApi(OkHttpClient(), baseUrl = server.url("/api").toString().trimEnd('/')),
+                SlackApi(OkHttpClient(), baseUrl = server.url("/api").toString().trimEnd('/'), allowLoopbackForTest = true),
                 store, images(false), { 1024L }, { "images failed" },
             )
             server.enqueue(MockResponse().setBody("""{"ok":true,"ts":"200.1"}"""))
@@ -292,7 +292,7 @@ class SlackStoreAndChannelTest {
             val store = SlackStore(tmp.newFolder(), passthroughCipher).apply { saveAccount(sampleAccount()) }
             val received = mutableListOf<ChannelInput>()
             val channel = SlackChannel(
-                SlackApi(OkHttpClient(), baseUrl = server.url("/api").toString().trimEnd('/')),
+                SlackApi(OkHttpClient(), baseUrl = server.url("/api").toString().trimEnd('/'), allowLoopbackForTest = true),
                 store, images(false), { 1024L }, { "images failed" },
             )
             channel.start(ChannelInputSink { received += it })
@@ -343,7 +343,7 @@ class SlackStoreAndChannelTest {
             store.groups.set(ChannelGroupPolicy(allowGroupMentions = true, allowAnyone = true))
             val received = mutableListOf<ChannelInput.Text>()
             val channel = SlackChannel(
-                SlackApi(OkHttpClient(), baseUrl = server.url("/api").toString().trimEnd('/')),
+                SlackApi(OkHttpClient(), baseUrl = server.url("/api").toString().trimEnd('/'), allowLoopbackForTest = true),
                 store, images(false), { 1024L }, { "images failed" },
             )
             channel.start(ChannelInputSink { if (it is ChannelInput.Text) received += it })
@@ -380,7 +380,7 @@ class SlackStoreAndChannelTest {
                 override suspend fun read(peer: ChannelPeer, image: Delivery.Image) = byteArrayOf(1, 2, 3)
             }
             val channel = SlackChannel(
-                SlackApi(OkHttpClient(), baseUrl = server.url("/api").toString().trimEnd('/')),
+                SlackApi(OkHttpClient(), baseUrl = server.url("/api").toString().trimEnd('/'), allowLoopbackForTest = true),
                 store, sent, { 1024L }, { "images failed" },
             )
             val received = mutableListOf<ChannelInput>()

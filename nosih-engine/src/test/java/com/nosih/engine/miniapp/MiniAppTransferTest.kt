@@ -57,9 +57,17 @@ class MiniAppTransferTest {
         val own = "com.nosih.engine"
         assertTrue(MiniAppTransfer.acceptsUri("content", "com.android.externalstorage.documents", own))
         assertTrue(MiniAppTransfer.acceptsUri("CONTENT", "com.example.files", own))
+        // Android multi-user / Work Profile numeric user prefix is allowed for external authorities
+        assertTrue(MiniAppTransfer.acceptsUri("content", "0@com.android.providers.downloads.documents", own))
+        assertTrue(MiniAppTransfer.acceptsUri("content", "10@com.android.externalstorage.documents", own))
         // 自己的内容提供方（附件、小应用文件）和 file:// 都不收：外面的 App 借它读不到 Mika 自己的文件
         assertFalse(MiniAppTransfer.acceptsUri("content", "com.nosih.engine.attachfiles", own))
         assertFalse(MiniAppTransfer.acceptsUri("content", own, own))
+        assertFalse(MiniAppTransfer.acceptsUri("content", "0@$own", own))
+        assertFalse(MiniAppTransfer.acceptsUri("content", "10@COM.NOSIH.ENGINE.attachfiles", own))
+        assertFalse(MiniAppTransfer.acceptsUri("content", "evil@com.example.files", own))
+        assertFalse(MiniAppTransfer.acceptsUri("content", "0@1@com.example.files", own))
+        assertFalse(MiniAppTransfer.acceptsUri("content", "0@", own))
         assertFalse(MiniAppTransfer.acceptsUri("content", "com.nosih.engine.debug.miniappfiles", "com.nosih.engine.debug"))
         assertFalse(MiniAppTransfer.acceptsUri("file", null, own))
         assertFalse(MiniAppTransfer.acceptsUri("content", null, own))

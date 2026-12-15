@@ -74,6 +74,9 @@ class LaunchToken(key: ByteArray) {
         /** A widget button that acts without opening the app ("stop", "routine:<id>", "quick-ask:<mode>:<id>"). */
         fun widgetAction(action: String) = "widget-action:$action"
 
+        /** Opening [com.nosih.widget.QuickActionsConfigActivity] from the widget's edit button. */
+        fun widgetConfig(widgetId: Int = -1) = "widget-config:$widgetId"
+
         @Volatile private var instance: LaunchToken? = null
 
         /**

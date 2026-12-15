@@ -1,19 +1,19 @@
 package com.nosih.core.cap.sandbox
 
-import org.apache.commons.compress.archivers.tar.TarArchiveEntry
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 import org.apache.commons.compress.compressors.gzip.GzipCompressorInputStream
 import java.io.BufferedInputStream
 import java.io.File
-import java.io.InputStream
 import java.io.IOException
+import java.io.InputStream
+import java.nio.file.DirectoryNotEmptyException
 import java.nio.file.FileVisitResult
 import java.nio.file.Files
 import java.nio.file.InvalidPathException
 import java.nio.file.LinkOption
 import java.nio.file.Path
-import java.nio.file.StandardCopyOption
 import java.nio.file.SimpleFileVisitor
+import java.nio.file.StandardCopyOption
 import java.nio.file.StandardOpenOption
 import java.nio.file.attribute.BasicFileAttributes
 import java.nio.file.attribute.PosixFilePermission
@@ -58,6 +58,7 @@ object RootfsExtractor {
         maxEntries: Int = 200_000,
     ): ExtractReport {
         val root = dest.toPath().toAbsolutePath().normalize()
+        if (Files.isSymbolicLink(root)) throw UnsafeArchiveException("destination root is a symlink")
         Files.createDirectories(root)
         var files = 0
         var dirs = 0
@@ -72,17 +73,23 @@ object RootfsExtractor {
             if (skipped.size < MAX_SKIPPED_NAMES) skipped += name
         }
         fun addBytes(n: Long, name: String) {
+            if (n < 0 || n > maxBytes - bytes) throw UnsafeArchiveException("archive exceeds $maxBytes bytes at: $name")
             bytes += n
-            if (bytes > maxBytes) throw UnsafeArchiveException("archive exceeds $maxBytes bytes at: $name")
         }
 
+        val copyBuf = ByteArray(16 * 1024)
         TarArchiveInputStream(BufferedInputStream(input)).use { tar ->
             while (true) {
                 val entry = tar.nextEntry ?: break
+                if (Files.isSymbolicLink(root)) throw UnsafeArchiveException("destination root is a symlink")
                 if (++entries > maxEntries) throw UnsafeArchiveException("archive has more than $maxEntries entries")
                 val rel = relativeName(entry.name)
-                if (rel.isEmpty()) continue // "./" 本身就是 dest
-                val target = resolveInside(root, rel, entry.name)
+                if (rel.isEmpty()) {
+                    if (entry.isDirectory) continue // "./" 本身就是 dest
+                    throw UnsafeArchiveException("non-directory entry targets destination root: ${entry.name}")
+                }
+                val target = resolveInside(root, rel, entry.name, allowRoot = entry.isDirectory)
+                if (target == root) continue // 仅目录允许规范化到 root 本身
                 when {
                     entry.isDirectory -> {
                         removeIfLinkOrFile(target, dirOk = true)
@@ -98,8 +105,16 @@ object RootfsExtractor {
                     }
                     entry.isLink -> {
                         val linkRel = relativeName(entry.linkName)
-                        val source = resolveInside(root, linkRel, entry.linkName)
-                        if (linkRel.isEmpty() || !Files.exists(source, LinkOption.NOFOLLOW_LINKS) || Files.isDirectory(source, LinkOption.NOFOLLOW_LINKS)) {
+                        if (linkRel.isEmpty()) {
+                            skip(rel)
+                            continue
+                        }
+                        val source = resolveInside(root, linkRel, entry.linkName, allowRoot = false)
+                        if (target == source) {
+                            skip(rel)
+                            continue
+                        }
+                        if (!Files.exists(source, LinkOption.NOFOLLOW_LINKS) || Files.isDirectory(source, LinkOption.NOFOLLOW_LINKS)) {
                             skip(rel)
                             continue
                         }
@@ -114,12 +129,20 @@ object RootfsExtractor {
                     // 放在 isFile 之前:Commons Compress 对设备条目的 isFile 也可能为真
                     entry.isCharacterDevice || entry.isBlockDevice || entry.isFIFO -> skip(rel)
                     entry.isFile -> {
-                        // 库只会读出条目声明的字节数,所以按声明大小卡上限就够了
-                        addBytes(entry.size, rel)
+                        if (entry.size < 0 || entry.size > maxBytes - bytes) {
+                            throw UnsafeArchiveException("archive exceeds $maxBytes bytes at: $rel")
+                        }
                         prepareParent(target)
                         removeIfLinkOrFile(target, dirOk = false)
-                        // CREATE_NEW:路径上若冒出符号链接,宁可失败也不跟过去写
-                        Files.newOutputStream(target, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE).use { tar.copyTo(it) }
+                        // CREATE_NEW:路径上若冒出符号链接,宁可失败也不跟过去写;流式写入时逐块校验字节上限
+                        Files.newOutputStream(target, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE).use { out ->
+                            while (true) {
+                                val read = tar.read(copyBuf)
+                                if (read < 0) break
+                                addBytes(read.toLong(), rel)
+                                out.write(copyBuf, 0, read)
+                            }
+                        }
                         setMode(target, entry.mode, isDir = false)
                         files++
                     }
@@ -166,22 +189,28 @@ object RootfsExtractor {
             throw UnsafeArchiveException("invalid symlink target: ${e.message}")
         }
 
-    /** 去掉开头的 "./" 与末尾的 "/";绝对路径直接拒绝。 */
+    /** 去掉开头的 "./" 与末尾的 "/";绝对路径和任何含原始 ".." 段的路径直接拒绝。 */
     private fun relativeName(name: String): String {
         if (name.startsWith("/")) throw UnsafeArchiveException("absolute path in archive: $name")
+        if (name.split('/').any { it == ".." }) throw UnsafeArchiveException("path traversal in archive: $name")
         var n = name
         while (n.startsWith("./")) n = n.substring(2)
         if (n == ".") n = ""
         return n.trimEnd('/')
     }
 
-    private fun resolveInside(root: Path, rel: String, original: String): Path {
+    private fun resolveInside(root: Path, rel: String, original: String, allowRoot: Boolean): Path {
         val p = try {
             root.resolve(rel).normalize()
         } catch (e: InvalidPathException) {
             throw UnsafeArchiveException("invalid path in archive: ${e.message}")
         }
         if (!p.startsWith(root)) throw UnsafeArchiveException("path escapes destination: $original")
+        if (p == root) {
+            if (allowRoot) return p
+            throw UnsafeArchiveException("path targets destination root: $original")
+        }
+        if (Files.isSymbolicLink(root)) throw UnsafeArchiveException("destination root is a symlink")
         // 中间某一级若是已解出的符号链接,写进去就可能落到 dest 外面
         var cur = root
         for (part in root.relativize(p).toList().dropLast(1)) {
@@ -199,7 +228,13 @@ object RootfsExtractor {
         if (Files.isSymbolicLink(target)) {
             Files.delete(target)
         } else if (Files.isDirectory(target, LinkOption.NOFOLLOW_LINKS)) {
-            if (!dirOk) Files.delete(target) // 非空目录会抛 IOException,交给调用方
+            if (!dirOk) {
+                try {
+                    Files.delete(target)
+                } catch (_: DirectoryNotEmptyException) {
+                    throw UnsafeArchiveException("cannot replace non-empty directory: $target")
+                }
+            }
         } else if (Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
             Files.delete(target)
         }

@@ -19,6 +19,15 @@ namespace ops {
 
 namespace {
 
+inline bool lm_autograd_active() {
+#ifdef USE_NEW_AUTOGRAD_ENGINE
+    const auto& engine = autograd::Engine::instance();
+    return engine.is_enabled() || engine.is_capturing();
+#else
+    return true;
+#endif
+}
+
 struct ValidShiftedLabel {
     int64_t b = 0;
     int64_t s = 0;
@@ -368,7 +377,7 @@ TensorPtr lm_cross_entropy(const TensorPtr& logits,
             }
         }
         // Attach Backward (propagate only to logits; labels do not need grad)
-        if (logits->requires_grad()) {
+        if (lm_autograd_active() && logits->requires_grad()) {
             out->set_requires_grad(true);
             auto backward_fn = std::make_shared<LMCrossEntropyBackward>(logits, labels, ignore_index,
                                                                        static_cast<size_t>(valid_cnt), reduction);
@@ -396,7 +405,7 @@ TensorPtr lm_cross_entropy(const TensorPtr& logits,
     }
 
     auto out = full({1}, out_val, kFloat32, kCPU);
-    if (logits->requires_grad()) {
+    if (lm_autograd_active() && logits->requires_grad()) {
         out->set_requires_grad(true);
         auto backward_fn = std::make_shared<LMCrossEntropyBackward>(logits, labels, ignore_index,
                                                                    static_cast<size_t>(valid_cnt), reduction);
@@ -484,7 +493,7 @@ TensorPtr selected_token_lm_cross_entropy(const TensorPtr& hidden,
     }
 
     auto out = full({1}, out_val, kFloat32, kCPU);
-    if (hidden->requires_grad() || lm_head_weight->requires_grad()) {
+    if (lm_autograd_active() && (hidden->requires_grad() || lm_head_weight->requires_grad())) {
         out->set_requires_grad(true);
         auto backward_fn = std::make_shared<SelectedTokenLMCrossEntropyBackward>(
             hidden, lm_head_weight, labels, valid, reduction);

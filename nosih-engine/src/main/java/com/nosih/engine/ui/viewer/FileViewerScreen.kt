@@ -1,6 +1,5 @@
 package com.nosih.engine.ui.viewer
 
-import android.annotation.SuppressLint
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -9,7 +8,12 @@ import android.graphics.ImageDecoder
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import android.view.ViewGroup
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
 import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
@@ -114,6 +118,7 @@ import com.nosih.engine.ui.theme.MikaTheme
 import com.nosih.engine.ui.theme.MikaType
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterNotNull
@@ -123,10 +128,15 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import java.io.ByteArrayOutputStream
+import java.io.IOException
 import kotlin.math.roundToInt
 
 /** 文本类和 Markdown 最多读这么多字节,再多只显示前面一部分。 */
 private const val TEXT_CAP = 1 shl 20
+
+/** 本地 HTML 预览最多读这么多字节,避免超大网页把内存打满。 */
+private const val HTML_CAP = 4 shl 20
 
 /** 图片解码的最长边,超过就按比例缩小,免得大图占满内存。 */
 private const val IMAGE_MAX_SIDE = 4096
@@ -197,7 +207,7 @@ fun FileViewerScreen(uri: Uri, name: String, kind: ViewerKind?, onBack: () -> Un
                         result == null -> Loading()
                         result.isFailure -> Failure(stringResource(R.string.viewer_read_error), openElsewhere)
                         else -> when (val l = result.getOrThrow()) {
-                            is Loaded.Html -> HtmlView(l.html)
+                            is Loaded.Html -> HtmlView(l.html, openElsewhere)
                             is Loaded.Picture -> PictureView(l.bitmap)
                             is Loaded.Text -> if (kind == ViewerKind.Markdown) MarkdownView(l, find) else PlainTextView(l, find)
                         }
@@ -209,7 +219,21 @@ fun FileViewerScreen(uri: Uri, name: String, kind: ViewerKind?, onBack: () -> Un
 }
 
 private fun load(context: Context, uri: Uri, kind: ViewerKind): Loaded = when (kind) {
-    ViewerKind.Html -> Loaded.Html(open(context, uri).use { it.readBytes() }.toString(Charsets.UTF_8))
+    ViewerKind.Html -> Loaded.Html(
+        open(context, uri).use { input ->
+            val out = ByteArrayOutputStream()
+            val buf = ByteArray(16 * 1024)
+            var total = 0
+            while (true) {
+                val r = input.read(buf)
+                if (r < 0) break
+                total += r
+                if (total > HTML_CAP) throw IOException("HTML file exceeds ${HTML_CAP / (1 shl 20)} MiB limit")
+                out.write(buf, 0, r)
+            }
+            out.toByteArray().toString(Charsets.UTF_8)
+        },
+    )
     ViewerKind.Image -> Loaded.Picture(
         ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { decoder, info, _ ->
             val longest = maxOf(info.size.width, info.size.height)
@@ -411,25 +435,54 @@ private fun String.withFind(ranges: List<IntRange>, focused: IntRange?, soft: Co
         ranges.forEach { addStyle(SpanStyle(background = if (it == focused) strong else soft), it.first, it.last + 1) }
     }
 
-/** 网页:一个新的 WebView,脚本打开、可双指缩放、按宽视口排版;点链接交给系统处理。 */
-@SuppressLint("SetJavaScriptEnabled")
+/** 网页:沙箱化的静态 WebView,禁用文件/内容/网络加载与导航跳转,并处理渲染进程异常退出。 */
 @Composable
-private fun HtmlView(html: String) {
+private fun HtmlView(html: String, openElsewhere: () -> Unit) {
+    var renderGone by remember(html) { mutableStateOf(false) }
+    if (renderGone) {
+        Failure(stringResource(R.string.viewer_read_error), openElsewhere)
+        return
+    }
     AndroidView(
         factory = { ctx ->
             WebView(ctx).apply {
-                settings.javaScriptEnabled = true
-                settings.domStorageEnabled = true
+                settings.javaScriptEnabled = false
+                settings.allowContentAccess = false
+                settings.allowFileAccess = false
+                @Suppress("DEPRECATION")
+                settings.allowFileAccessFromFileURLs = false
+                @Suppress("DEPRECATION")
+                settings.allowUniversalAccessFromFileURLs = false
+                settings.domStorageEnabled = false
+                settings.blockNetworkLoads = true
+                settings.javaScriptCanOpenWindowsAutomatically = false
+                settings.setSupportMultipleWindows(false)
+                @Suppress("DEPRECATION")
+                settings.setGeolocationEnabled(false)
+                settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                 settings.useWideViewPort = true
                 settings.loadWithOverviewMode = true
                 settings.builtInZoomControls = true
                 settings.displayZoomControls = false
+                webViewClient = object : WebViewClient() {
+                    override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = true
+
+                    @Suppress("OVERRIDE_DEPRECATION")
+                    override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean = true
+
+                    override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                        renderGone = true
+                        (view.parent as? ViewGroup)?.removeView(view)
+                        runCatching { view.destroy() }
+                        return true
+                    }
+                }
                 setBackgroundColor(android.graphics.Color.WHITE)
                 loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
             }
         },
         modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.navigationBars).testTag("viewer.html"),
-        onRelease = { it.destroy() },
+        onRelease = { runCatching { it.destroy() } },
     )
 }
 
@@ -451,14 +504,31 @@ private fun PictureView(bitmap: Bitmap) {
 
 /** 打开的 PDF:各页的原始尺寸先读好(排版占位用),画页时一页一页来(渲染器同时只能开一页)。 */
 private class PdfDoc(private val fd: ParcelFileDescriptor) {
-    private val renderer = PdfRenderer(fd)
+    private val renderer: PdfRenderer
     private val lock = Mutex()
-    val sizes: List<IntSize> = (0 until renderer.pageCount).map { i -> renderer.openPage(i).use { IntSize(it.width, it.height) } }
+    val sizes: List<IntSize>
+
+    init {
+        var openedRenderer: PdfRenderer? = null
+        try {
+            openedRenderer = PdfRenderer(fd)
+            sizes = (0 until openedRenderer.pageCount).map { i ->
+                openedRenderer.openPage(i).use { IntSize(it.width.coerceAtLeast(1), it.height.coerceAtLeast(1)) }
+            }
+            renderer = openedRenderer
+        } catch (t: Throwable) {
+            runCatching { openedRenderer?.close() }
+            runCatching { fd.close() }
+            throw t
+        }
+    }
 
     suspend fun render(index: Int, widthPx: Int): Bitmap = lock.withLock {
         withContext(Dispatchers.IO) {
             renderer.openPage(index).use { page ->
-                val height = (widthPx.toFloat() * page.height / page.width).roundToInt().coerceAtLeast(1)
+                val pageW = page.width.coerceAtLeast(1)
+                val pageH = page.height.coerceAtLeast(1)
+                val height = (widthPx.toFloat() * pageH / pageW).roundToInt().coerceAtLeast(1)
                 Bitmap.createBitmap(widthPx, height, Bitmap.Config.ARGB_8888).also {
                     it.eraseColor(android.graphics.Color.WHITE)
                     page.render(it, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
@@ -470,6 +540,12 @@ private class PdfDoc(private val fd: ParcelFileDescriptor) {
     /** 等手上这一页画完再关。 */
     fun close() {
         CoroutineScope(Dispatchers.IO).launch {
+            closeSuspending()
+        }
+    }
+
+    suspend fun closeSuspending() {
+        withContext(NonCancellable + Dispatchers.IO) {
             lock.withLock {
                 runCatching { renderer.close() }
                 runCatching { fd.close() }
@@ -483,11 +559,20 @@ private class PdfDoc(private val fd: ParcelFileDescriptor) {
 private fun PdfView(uri: Uri, openElsewhere: () -> Unit) {
     val context = LocalContext.current
     val doc by produceState<Result<PdfDoc>?>(null, uri) {
-        val opened = withContext(Dispatchers.IO) {
-            runCatching { PdfDoc(context.contentResolver.openFileDescriptor(uri, "r") ?: error("打不开 $uri")) }
+        var openedDoc: PdfDoc? = null
+        try {
+            val opened = withContext(Dispatchers.IO) {
+                runCatching {
+                    PdfDoc(context.contentResolver.openFileDescriptor(uri, "r") ?: error("打不开 $uri")).also {
+                        openedDoc = it
+                    }
+                }
+            }
+            value = opened
+            awaitCancellation()
+        } finally {
+            openedDoc?.closeSuspending()
         }
-        value = opened
-        try { awaitCancellation() } finally { opened.getOrNull()?.close() }
     }
     val d = doc
     when {
@@ -534,7 +619,7 @@ private fun currentPage(list: LazyListState): Int {
 private fun PdfPage(doc: PdfDoc, index: Int, size: IntSize) {
     val c = MikaTheme.colors
     BoxWithConstraints(
-        Modifier.fillMaxWidth().aspectRatio(size.width.toFloat() / size.height.coerceAtLeast(1))
+        Modifier.fillMaxWidth().aspectRatio(size.width.coerceAtLeast(1).toFloat() / size.height.coerceAtLeast(1))
             .background(Color.White).border(0.5.dp, c.edge),
     ) {
         val widthPx = constraints.maxWidth
@@ -542,8 +627,8 @@ private fun PdfPage(doc: PdfDoc, index: Int, size: IntSize) {
             if (widthPx <= 0) return@produceState
             val b = runCatching { doc.render(index, widthPx) }.getOrNull() ?: return@produceState
             value = b
-            // 滑出列表或尺寸变了:先撤下再回收,别让界面画到已回收的位图
-            try { awaitCancellation() } finally { value = null; b.recycle() }
+            // 滑出列表或尺寸变了:清掉引用让 GC 回收,避免与 Compose 正在进行的绘制竞态触发 recycled bitmap 崩溃
+            try { awaitCancellation() } finally { value = null }
         }
         bitmap?.let { b ->
             val image = remember(b) { b.asImageBitmap() }

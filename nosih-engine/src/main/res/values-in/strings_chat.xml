@@ -8,8 +8,8 @@
     <string name="chat_greeting_evening">Selamat malam</string>
     <string name="chat_greeting_night">Belum tidur?</string>
     <string name="chat_empty_prompt">Apa yang harus dikerjakan NOSIH?</string>
-    <string name="chat_example_github_star">Buka https://github.com/nosih/engine dan beri bintang pada proyek ini.</string>
-    <string name="chat_example_follow">Buka X, cari Wang Zan (@wangzan101), lalu ikuti akun tersebut.</string>
+    <string name="chat_example_github_star">Buka https://github.com/rmn2178/nosih dan beri bintang pada proyek ini.</string>
+    <string name="chat_example_follow">Every morning at 8, remind me to review my schedule and weather.</string>
     <string name="chat_example_group_summary">Buka WhatsApp dan rangkum pesan yang belum dibaca hari ini, dengan menandai semua yang perlu saya balas.</string>
     <string name="chat_example_alarms">Pasang alarm pukul 9.40, 9.50, dan 10.00 besok pagi.</string>
     <string name="chat_example_replace_title">Ganti draf saat ini?</string>
@@ -276,7 +276,7 @@
         <item quantity="other">%1$d tidak diarsipkan</item>
     </plurals>
     <string name="chat_example_github_star_title">Beri bintang pada proyek GitHub</string>
-    <string name="chat_example_follow_title">Ikuti seorang kreator</string>
+    <string name="chat_example_follow_title">Set a daily reminder</string>
     <string name="chat_example_group_summary_title">Ringkas obrolan grup</string>
     <string name="chat_example_alarms_title">Atur beberapa alarm</string>
     <string name="chat_example_pdf_title">Ringkas PDF</string>
@@ -315,11 +315,11 @@
     <string name="chat_idea_meeting">Tambahkan rapat besok pukul 15.00</string>
     <!-- 空对话推广卡上的一句话说明;完整提示词点了才填进输入框 -->
     <string name="chat_example_github_star_blurb">Dukung proyek sumber terbuka NOSIH</string>
-    <string name="chat_example_follow_blurb">Ikuti pembuatnya dan gabung obrolan</string>
+    <string name="chat_example_follow_blurb">Automate your daily routine with NOSIH</string>
     <string name="chat_example_group_summary_blurb">Ringkas pesan belum dibaca hari ini</string>
     <string name="chat_example_share_title">Bagikan NOSIH ke teman</string>
     <string name="chat_example_share_blurb">Rekomendasikan ke yang butuh</string>
-    <string name="chat_example_share">Bagikan tautan proyek NOSIH https://github.com/nosih/engine ke seorang teman, dan bilang NOSIH bisa mengoperasikan ponsel untuknya.</string>
+    <string name="chat_example_share">Bagikan tautan proyek NOSIH https://github.com/rmn2178/nosih ke seorang teman, dan bilang NOSIH bisa mengoperasikan ponsel untuknya.</string>
     <string name="chat_video">Video</string>
     <string name="chat_video_play">Putar</string>
     <string name="chat_editing_message">Mengedit pesan</string>

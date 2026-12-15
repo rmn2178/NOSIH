@@ -3,6 +3,8 @@ package com.nosih.engine.plugin
 import com.nosih.core.tool.ScriptResult
 import com.nosih.core.tool.ScriptRunner
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asExecutor
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.concurrent.CompletableFuture
@@ -24,17 +26,31 @@ class PluginScriptRunner(
                 putAll(envProvider())
                 putAll(env)
             }
+            val ioExec = Dispatchers.IO.asExecutor()
             val process = pb.start()
-            val outF = CompletableFuture.supplyAsync { readCapped(process.inputStream, MAX_OUTPUT_BYTES) }
-            val errF = CompletableFuture.supplyAsync { readCapped(process.errorStream, MAX_OUTPUT_BYTES) }
-            val finished = process.waitFor(timeoutMs, TimeUnit.MILLISECONDS)
-            if (!finished) {
-                process.destroyForcibly()
-                process.waitFor(2, TimeUnit.SECONDS)
+            runCatching { process.outputStream.close() }
+            val outF = CompletableFuture.supplyAsync({ readCapped(process.inputStream, MAX_OUTPUT_BYTES) }, ioExec)
+            val errF = CompletableFuture.supplyAsync({ readCapped(process.errorStream, MAX_OUTPUT_BYTES) }, ioExec)
+            try {
+                val finished = runInterruptible(Dispatchers.IO) { process.waitFor(timeoutMs, TimeUnit.MILLISECONDS) }
+                if (!finished) {
+                    process.destroyForcibly()
+                    runCatching { process.outputStream.close() }
+                    runCatching { process.inputStream.close() }
+                    runCatching { process.errorStream.close() }
+                    runCatching { process.waitFor(2, TimeUnit.SECONDS) }
+                }
+                val exitCode = if (finished) process.exitValue() else -1
+                fun read(f: CompletableFuture<String>): String = runCatching { f.get(2, TimeUnit.SECONDS) }.getOrDefault("")
+                ScriptResult(exitCode, read(outF), read(errF), !finished)
+            } finally {
+                if (process.isAlive) process.destroyForcibly()
+                runCatching { process.outputStream.close() }
+                runCatching { process.inputStream.close() }
+                runCatching { process.errorStream.close() }
+                outF.cancel(true)
+                errF.cancel(true)
             }
-            val exitCode = if (finished) process.exitValue() else -1
-            fun read(f: CompletableFuture<String>): String = runCatching { f.get(2, TimeUnit.SECONDS) }.getOrDefault("")
-            ScriptResult(exitCode, read(outF), read(errF), !finished)
         }
 
     override suspend fun runStdin(script: File, stdin: String, env: Map<String, String>, timeoutMs: Long): ScriptResult =
@@ -44,18 +60,32 @@ class PluginScriptRunner(
                 putAll(envProvider())
                 putAll(env)
             }
+            val ioExec = Dispatchers.IO.asExecutor()
             val process = pb.start()
-            val outF = CompletableFuture.supplyAsync { readCapped(process.inputStream, MAX_OUTPUT_BYTES) }
-            val errF = CompletableFuture.supplyAsync { readCapped(process.errorStream, MAX_OUTPUT_BYTES) }
-            CompletableFuture.runAsync { runCatching { process.outputStream.use { it.write(stdin.toByteArray(Charsets.UTF_8)) } } }
-            val finished = process.waitFor(timeoutMs, TimeUnit.MILLISECONDS)
-            if (!finished) {
-                process.destroyForcibly()
-                process.waitFor(2, TimeUnit.SECONDS)
+            val outF = CompletableFuture.supplyAsync({ readCapped(process.inputStream, MAX_OUTPUT_BYTES) }, ioExec)
+            val errF = CompletableFuture.supplyAsync({ readCapped(process.errorStream, MAX_OUTPUT_BYTES) }, ioExec)
+            val inF = CompletableFuture.runAsync({ runCatching { process.outputStream.use { it.write(stdin.toByteArray(Charsets.UTF_8)) } } }, ioExec)
+            try {
+                val finished = runInterruptible(Dispatchers.IO) { process.waitFor(timeoutMs, TimeUnit.MILLISECONDS) }
+                if (!finished) {
+                    process.destroyForcibly()
+                    runCatching { process.outputStream.close() }
+                    runCatching { process.inputStream.close() }
+                    runCatching { process.errorStream.close() }
+                    runCatching { process.waitFor(2, TimeUnit.SECONDS) }
+                }
+                val exitCode = if (finished) process.exitValue() else -1
+                fun read(f: CompletableFuture<String>): String = runCatching { f.get(2, TimeUnit.SECONDS) }.getOrDefault("")
+                ScriptResult(exitCode, read(outF), read(errF), !finished)
+            } finally {
+                if (process.isAlive) process.destroyForcibly()
+                runCatching { process.outputStream.close() }
+                runCatching { process.inputStream.close() }
+                runCatching { process.errorStream.close() }
+                inF.cancel(true)
+                outF.cancel(true)
+                errF.cancel(true)
             }
-            val exitCode = if (finished) process.exitValue() else -1
-            fun read(f: CompletableFuture<String>): String = runCatching { f.get(2, TimeUnit.SECONDS) }.getOrDefault("")
-            ScriptResult(exitCode, read(outF), read(errF), !finished)
         }
 }
 

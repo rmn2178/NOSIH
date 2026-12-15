@@ -77,7 +77,7 @@ object BackupPrefs {
         ),
     )
 
-    private fun aliasFor(fileName: String, key: String): String? =
+    internal fun aliasFor(fileName: String, key: String): String? =
         encryptedKeys[fileName]?.firstOrNull { it.matches(key) }?.alias
 
     /**
@@ -110,21 +110,34 @@ object BackupPrefs {
     }
 
     /**
-     * Import: re-encrypt every string value listed in [aliases] (key -> alias) with this
-     * install's fresh KeyStore keys. Values are stored as base64 ciphertext, as before.
+     * Import: re-encrypt every string value matching the local [encryptedKeys] registry for
+     * [fileName] with this install's fresh KeyStore keys. Never trusts manifest-supplied aliases.
      */
     fun transformForImport(
         xml: ByteArray,
         fileName: String,
-        aliases: Map<String, String>,
         cipherFor: (String) -> KeyCipher,
     ): ByteArray = transform(xml) { key, value ->
-        val alias = aliases[key] ?: return@transform value
+        val alias = aliasFor(fileName, key) ?: return@transform value
         Base64.getEncoder().encodeToString(cipherFor(alias).encrypt(value.toByteArray(Charsets.UTF_8)))
     }
 
     internal fun validateXml(xml: ByteArray) {
         readMap(xml)
+    }
+
+    /** Restore installs whole files, deriving encrypted keys strictly from local [encryptedKeys]. */
+    internal fun wouldOverwrite(localFile: File, incomingXml: ByteArray, fileName: String): Boolean {
+        val local = try {
+            readValues(localFile.readBytes())
+        } catch (_: IOException) {
+            return true
+        } catch (_: BackupException) {
+            return true
+        }
+        if (local.isEmpty()) return false
+        val incoming = readValues(incomingXml)
+        return local.any { (key, value) -> aliasFor(fileName, key) != null || incoming[key] != value }
     }
 
     /** Restore installs whole files, so even a key omitted from the incoming map can be lost. */

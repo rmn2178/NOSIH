@@ -59,10 +59,14 @@ internal fun TaskService.finishPausedStart(
         Toast.makeText(this, tr(R.string.pause_blocked_task), Toast.LENGTH_LONG).show()
     }
     // 前台启动的约定要兑现;没有任务在前台时马上撤下,不让「准备中」通知闪一下又消失
-    if (foreground != null || taskState._busy.value) keepForeground()
-    else {
-        startInForeground(null, preparingNotification())
-        stopForeground(android.app.Service.STOP_FOREGROUND_REMOVE)
+    synchronized(notifyLock) {
+        if (foreground != null || taskState._busy.value) {
+            keepForeground()
+        } else {
+            if (!isForegrounded) startInForeground(null, preparingNotification())
+            foreground = null
+            leaveForeground()
+        }
     }
 }
 

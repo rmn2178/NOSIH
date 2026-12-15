@@ -6,7 +6,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -59,19 +58,20 @@ class SlackSocket(
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                frames.close()
                 closed.complete(null)
+                frames.close()
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                frames.close(t)
                 closed.complete(t)
+                frames.close(t)
             }
         }
 
         val ws = http.newWebSocket(Request.Builder().url(socketUrl).build(), listener)
         activeWs.set(ws)
 
+        var cancelled = false
         try {
             for (raw in frames) {
                 val obj = runCatching { json.parseToJsonElement(raw) as? JsonObject }.getOrNull() ?: continue
@@ -101,8 +101,12 @@ class SlackSocket(
             }
             val err = if (closed.isCompleted) closed.await() else null
             if (err != null && err !is CancellationException) throw err
+        } catch (e: CancellationException) {
+            cancelled = true
+            activeWs.get()?.cancel()
+            throw e
         } finally {
-            activeWs.get()?.close(1000, "Session closed")
+            if (!cancelled) activeWs.get()?.close(1000, "Session closed")
         }
     }
 

@@ -37,7 +37,7 @@
     <string name="mcp_cli_install">1. パソコンを準備</string>
     <string name="mcp_cli_install_sub">インストールガイドをパソコンの AI に送るか、パソコンで自分で手順を進めてください。</string>
     <string name="mcp_copy_install">インストールガイドをコピー</string>
-    <string name="mcp_cli_install_prompt">https://github.com/wangzan101/Mika/blob/main/docs/agent-quickstart.en.md に従って、このパソコンを私のスマホの NOSIH に接続してください。Skill に対応していれば Skill を、対応していなくてもコマンドを実行できれば NOSIH CLI を入れ、どちらも無理なら MCP の節に従って NOSIH を MCP サーバーとして追加してください。スマホがケーブルでつながっていれば許可済みの ADB を、つながっていなければ Wi-Fi/プライベート VPN の HTTP アドレスと非公開のトークンファイルを使ってください。接続後は connect（または MCP ツールの一覧）で確認してください。スマホの作業は送らず、トークンを会話に貼らないでください。</string>
+    <string name="mcp_cli_install_prompt">https://github.com/rmn2178/nosih/blob/main/docs/agent-quickstart.en.md に従って、このパソコンを私のスマホの NOSIH に接続してください。Skill に対応していれば Skill を、対応していなくてもコマンドを実行できれば NOSIH CLI を入れ、どちらも無理なら MCP の節に従って NOSIH を MCP サーバーとして追加してください。スマホがケーブルでつながっていれば許可済みの ADB を、つながっていなければ Wi-Fi/プライベート VPN の HTTP アドレスと非公開のトークンファイルを使ってください。接続後は connect（または MCP ツールの一覧）で確認してください。スマホの作業は送らず、トークンを会話に貼らないでください。</string>
     <string name="mcp_cli_connect">2. スマホを接続</string>
     <string name="mcp_cli_connect_sub">パソコンで、USB またはペア設定済みのワイヤレスデバッグ経由で実行します。connect で接続を確認できます。Skill だけの場合は、agent に付属のクライアントを実行してもらってください。</string>
     <string name="mcp_copy_command">コマンドをコピー</string>
@@ -48,7 +48,7 @@
     <string name="mcp_usb_client">3. MCP クライアントを設定</string>
     <string name="mcp_usb_client_sub">開始コマンドが、パソコンにアドレスとトークンを表示します。それをクライアントに追加し、上のリクエスト時刻が更新されるか確認してください。</string>
     <string name="mcp_copy_instructions">設定手順をコピー</string>
-    <string name="mcp_usb_client_instructions">このパソコンで、http://127.0.0.1:%1$d/mcp に Streamable HTTP の MCP サーバーを追加してください。Authorization ヘッダーには、NOSIH の開始コマンドが表示したトークンを Bearer に続けて設定します。会話にトークンを表示しないでください。接続するかツール一覧を更新して、スマホのリクエスト時刻が更新されるか確認してください。ガイド: https://github.com/wangzan101/Mika/blob/main/docs/mcp.en.md</string>
+    <string name="mcp_usb_client_instructions">このパソコンで、http://127.0.0.1:%1$d/mcp に Streamable HTTP の MCP サーバーを追加してください。Authorization ヘッダーには、NOSIH の開始コマンドが表示したトークンを Bearer に続けて設定します。会話にトークンを表示しないでください。接続するかツール一覧を更新して、スマホのリクエスト時刻が更新されるか確認してください。ガイド: https://github.com/rmn2178/nosih/blob/main/docs/mcp.en.md</string>
     <string name="mcp_network_enable">このネットワーク接続を許可</string>
     <string name="mcp_network_enable_action">ネットワークアクセスを有効にする</string>
     <string name="mcp_network_address_step">1. 届くアドレスを選択</string>

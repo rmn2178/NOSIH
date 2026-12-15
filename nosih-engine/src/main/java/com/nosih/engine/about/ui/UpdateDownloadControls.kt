@@ -1,5 +1,6 @@
 package com.nosih.engine.about.ui
 
+import android.Manifest
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
@@ -20,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.nosih.engine.ManifestPermissions
 import com.nosih.engine.NosihEngineApp
 import com.nosih.engine.R
 import com.nosih.engine.about.ApkDownloadState
@@ -38,8 +40,23 @@ import kotlinx.coroutines.withContext
 import com.nosih.engine.settings.ui.models.refresh
 
 @Composable
-internal fun UpdateDownloadControls(release: ReleaseInfo) {
+internal fun UpdateDownloadControls(release: ReleaseInfo, onOpenUrl: ((String) -> Unit)? = null) {
     val context = LocalContext.current
+    val canInstallPackages = remember(context) {
+        ManifestPermissions.hasDeclared(context, Manifest.permission.REQUEST_INSTALL_PACKAGES)
+    }
+    if (!canInstallPackages) {
+        MikaButton(
+            AboutCopy.UPDATE_DOWNLOAD,
+            {
+                onOpenUrl?.invoke(release.pageUrl) ?: runCatching {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(release.pageUrl)))
+                }
+            },
+            Modifier.fillMaxWidth().padding(top = 14.dp),
+        )
+        return
+    }
     val app = context.applicationContext as NosihEngineApp
     val updater = app.apkUpdater
     val scope = rememberCoroutineScope()

@@ -79,17 +79,22 @@ class SplashAdTest {
 
     private suspend fun launch(s: ScreenPort) = toolDispatcher(s).execute(Part.ToolCall("l", "phone_launch_app", """{"package":"com.shop"}"""))
 
-    @Test fun launchSkipsTheSplashAdWithAnAccessibilityClick() = runTest {
+    @Test fun launchDoesNotAutoClickThirdPartySplashAd() = runTest {
         val s = SplashScreen(mutableListOf(frame(), frame(), frame(node("跳过 5"))))
-        assertEquals(1, launch(s).content["splashAdSkipped"]!!.jsonPrimitive.content.toInt())
-        assertEquals(listOf(7), s.clicks)
+        val r = launch(s).content
+        assertEquals("true", r["ok"]?.jsonPrimitive?.content)
+        assertNull(r["splashAdSkipped"])
+        assertTrue(s.clicks.isEmpty())
         assertTrue(s.taps.isEmpty())
     }
 
-    @Test fun clickIgnoredFallsBackToAGesture() = runTest {
+    @Test fun launchDoesNotFallbackToGestureForSplashAd() = runTest {
         val s = SplashScreen(mutableListOf(frame(node("跳过 5"))), clickWorks = false)
-        launch(s)
-        assertEquals(listOf("960 144"), s.taps)
+        val r = launch(s).content
+        assertEquals("true", r["ok"]?.jsonPrimitive?.content)
+        assertNull(r["splashAdSkipped"])
+        assertTrue(s.clicks.isEmpty())
+        assertTrue(s.taps.isEmpty())
     }
 
     @Test fun launchWithoutAdTapsNothing() = runTest {
@@ -98,9 +103,13 @@ class SplashAdTest {
         assertTrue(s.clicks.isEmpty() && s.taps.isEmpty())
     }
 
-    @Test fun launchUsesOcrWhenTheTreeIsBlind() = runTest {
+    @Test fun launchDoesNotUseOcrToAutoTapSplashAd() = runTest {
         val s = SplashScreen(mutableListOf(frame(content = 1)), ocr = listOf(VisibleTextLine("跳过", corner)))
-        assertEquals(1, launch(s).content["splashAdSkipped"]!!.jsonPrimitive.content.toInt())
+        val r = launch(s).content
+        assertEquals("true", r["ok"]?.jsonPrimitive?.content)
+        assertNull(r["splashAdSkipped"])
+        assertTrue(s.clicks.isEmpty())
+        assertTrue(s.taps.isEmpty())
     }
 
     @Test fun launchStillSucceedsWhenReadingTheScreenTextFails() = runTest {
@@ -141,14 +150,16 @@ class SplashAdTest {
         assertNull(uncaught)
     }
 
-    @Test fun aSkipButtonThatWorkedIsRememberedAndAskedForFirstNextTime() = runTest {
+    @Test fun launchDoesNotClickOrRememberSkipButtonIds() = runTest {
         val memory = Memory()
         val id = "com.shop:id/tt_splash_skip_btn"
-        launch(SplashScreen(mutableListOf(frame(), frame(node("", id = id))), splashMemory = memory))
-        assertEquals(listOf(id), memory.ids("com.shop"))
-        val next = SplashScreen(mutableListOf(frame(node("", id = id))), splashMemory = memory)
-        launch(next)
-        assertEquals(listOf(id), next.asked.first())
+        val first = SplashScreen(mutableListOf(frame(), frame(node("", id = id))), splashMemory = memory)
+        val r = launch(first).content
+        assertEquals("true", r["ok"]?.jsonPrimitive?.content)
+        assertNull(r["splashAdSkipped"])
+        assertTrue(first.clicks.isEmpty())
+        assertTrue(first.taps.isEmpty())
+        assertTrue(memory.ids("com.shop").isEmpty())
     }
 
     @Test fun aTapThatLandsInAnotherAppIsNotRemembered() = runTest {

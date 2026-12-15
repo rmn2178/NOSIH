@@ -239,7 +239,7 @@ class ShizukuShellUserService : INosihShell.Stub {
 
     override fun destroy() {
         runCatching { delegate.releaseAll() }
-        exitProcess(0)
+        scheduleExit()
     }
 
     override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
@@ -250,12 +250,27 @@ class ShizukuShellUserService : INosihShell.Stub {
             }
             runCatching { delegate.releaseAll() }
             reply?.writeNoException()
-            exitProcess(0)
+            scheduleExit()
+            return true
         }
         return delegate.onTransact(code, data, reply, flags)
     }
 
+    private fun scheduleExit() {
+        Thread(
+            {
+                runCatching { Thread.sleep(EXIT_DELAY_MS) }
+                exitProcess(0)
+            },
+            "shizuku-shell-exit",
+        ).apply {
+            isDaemon = true
+            start()
+        }
+    }
+
     private companion object {
+        const val EXIT_DELAY_MS = 50L
         const val DESTROY_RAW_TRANSACTION = 16777114
         const val DESTROY_AIDL_TRANSACTION = FIRST_CALL_TRANSACTION + DESTROY_RAW_TRANSACTION
 

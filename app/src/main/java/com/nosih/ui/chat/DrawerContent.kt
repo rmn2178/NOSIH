@@ -47,7 +47,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nosih.chat.Conversation
 import com.nosih.ui.theme.MonoStyle
+import com.nosih.ui.theme.NosihNeuralHalo
+import com.nosih.ui.theme.NosihNeuralPulseDot
 import com.nosih.ui.theme.PuIcons
+import com.nosih.ui.theme.nosihMetallicBorderBrush
+import com.nosih.ui.theme.nosihMetallicCard
+import com.nosih.ui.theme.nosihPillBar
 import com.nosih.ui.theme.pu
 import java.time.ZoneId
 
@@ -70,6 +75,8 @@ fun DrawerContent(
     routinesOn: Int = 0,
     /** Opens the NOSIH Personal Intelligence, Knowledge Graph & Night LoRA dashboard. */
     onNosihHub: (() -> Unit)? = null,
+    /** Controls whether drawer obsidian animations run (pass `drawerState.isOpen` for modal drawers). */
+    animationsActive: Boolean = true,
 ) {
     val c = pu
     var confirmDelete by remember { mutableStateOf<Conversation?>(null) }
@@ -79,64 +86,64 @@ fun DrawerContent(
 
     Column(modifier.fillMaxHeight().windowInsetsPadding(WindowInsets.systemBars)) {
         Row(
-            Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 18.dp, bottom = 8.dp),
+            Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 16.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("NOSIH", Modifier.weight(1f), fontSize = 18.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp, color = c.text)
-            val pill = RoundedCornerShape(20.dp)
+            NosihNeuralHalo(size = 30.dp, active = animationsActive)
+            Spacer(Modifier.width(8.dp))
+            Text(
+                "NOSIH",
+                Modifier.weight(1f),
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.8.sp,
+                color = c.text,
+            )
             Row(
                 Modifier
-                    .height(40.dp)
-                    .clip(pill)
-                    .background(c.surface)
-                    .border(1.dp, c.line, pill)
+                    .height(38.dp)
+                    .nosihPillBar(radius = 28.dp)
                     .clickable(role = Role.Button, onClick = onNewChat)
                     .padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(PuIcons.Plus, null, tint = c.text, modifier = Modifier.size(16.dp))
+                Icon(PuIcons.Plus, null, tint = c.accent, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
-                Text(tr("New chat", "새 대화"), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = c.text)
+                Text(tr("New chat", "새 대화"), fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = c.text)
             }
         }
 
         if (onNosihHub != null) {
-            val hubShape = RoundedCornerShape(14.dp)
             Row(
                 Modifier
-                    .padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 2.dp)
+                    .padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 4.dp)
                     .fillMaxWidth()
-                    .height(48.dp)
-                    .clip(hubShape)
-                    .background(c.accentSoft)
-                    .border(1.dp, c.accentBorder, hubShape)
+                    .height(50.dp)
+                    .nosihMetallicCard(radius = 20.dp, accentRim = true, containerColor = c.accentSoft)
                     .clickable(role = Role.Button, onClick = onNosihHub)
                     .padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(PuIcons.Bolt, null, tint = c.accentText, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("NOSIH Intelligence", Modifier.weight(1f), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.accentText)
+                NosihNeuralPulseDot(color = c.accent, size = 7.dp, active = animationsActive)
+                Spacer(Modifier.width(6.dp))
+                Text("NOSIH Intelligence", Modifier.weight(1f), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = c.accentText)
                 Text("LoRA · KG", fontSize = 11.5.sp, color = c.accentText, style = MonoStyle)
             }
         }
 
         if (onRoutines != null) {
-            val tool = RoundedCornerShape(14.dp)
             Row(
                 Modifier
-                    .padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 4.dp)
+                    .padding(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 6.dp)
                     .fillMaxWidth()
                     .height(48.dp)
-                    .clip(tool)
-                    .background(c.sunken)
-                    .border(1.dp, c.line, tool)
+                    .nosihMetallicCard(radius = 20.dp, containerColor = c.glass)
                     .clickable(role = Role.Button, onClick = onRoutines)
                     .padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(tr("Routines", "루틴"), Modifier.weight(1f), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.text)
-                Text("$routinesOn", fontSize = 13.sp, color = c.textSub, style = com.nosih.ui.theme.MonoStyle)
+                Text("$routinesOn", fontSize = 13.sp, color = c.accentText, style = MonoStyle)
             }
         }
 
@@ -171,18 +178,25 @@ fun DrawerContent(
             }
         }
 
-        Box(Modifier.fillMaxWidth().height(1.dp).background(c.lineSoft))
+        Box(Modifier.fillMaxWidth().height(1.dp).background(nosihMetallicBorderBrush(accentRim = false)))
         Row(
             Modifier
                 .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 18.dp)
                 .fillMaxWidth()
                 .height(56.dp)
-                .clip(RoundedCornerShape(14.dp))
+                .clip(RoundedCornerShape(16.dp))
                 .clickable(role = Role.Button, onClick = onSettings)
                 .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.size(36.dp).clip(CircleShape).background(c.bubble), contentAlignment = Alignment.Center) {
+            Box(
+                Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(c.glass)
+                    .border(1.dp, c.line, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
                 Icon(PuIcons.Gear, null, tint = c.text2, modifier = Modifier.size(18.dp))
             }
             Spacer(Modifier.width(12.dp))
@@ -216,8 +230,9 @@ private fun ConversationRow(conv: Conversation, selected: Boolean, time: String,
         Modifier
             .fillMaxWidth()
             .height(44.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(14.dp))
             .background(if (selected) c.bubble else Color.Transparent)
+            .then(if (selected) Modifier.border(1.dp, c.line, RoundedCornerShape(14.dp)) else Modifier)
             .combinedClickable(
                 onClick = onClick,
                 onLongClickLabel = tr("Delete chat", "대화 삭제"),
@@ -233,7 +248,7 @@ private fun ConversationRow(conv: Conversation, selected: Boolean, time: String,
             conv.title.ifBlank { tr("New chat", "새 대화") },
             Modifier.weight(1f),
             fontSize = 14.5.sp,
-            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             color = c.text,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

@@ -34,11 +34,7 @@ class BundledRuntimeTest {
     }
 
     @Test
-    fun buildScriptInstallsSandboxPackages() {
-        val script = File("../tools/sandbox/build-runtime.py").readText()
-        val want = Regex("""^WANT = \[(.*)]""", RegexOption.MULTILINE).find(script)!!.groupValues[1]
-            .split(',').map { it.trim().trim('"') }
-        assertEquals(SANDBOX_PACKAGES, want)
+    fun manifestContainsSandboxPackages() {
         val names = manifest.getValue("packages").jsonArray.map { it.jsonObject.getValue("name").jsonPrimitive.content }
         SANDBOX_PACKAGES.forEach { assertTrue("$it missing from packages.json", it in names) }
     }

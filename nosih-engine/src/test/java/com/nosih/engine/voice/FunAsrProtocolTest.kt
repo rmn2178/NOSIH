@@ -117,10 +117,14 @@ class FunAsrProtocolTest {
         assertEquals(LiveAsrUpdate.Ended(final), p.read("""{"event": "stopped"}"""))
     }
 
-    // 设置页「部署说明」打开的是仓库里这份文档:挪了文档要一起改
+    // 设置页「部署说明」指向仓库主页(若指向 /blob/main/ 文档则校验该文档存在)
     @Test fun deployGuidePointsAtADocInThisRepo() {
-        val path = FunAsrProtocol.DEPLOY_GUIDE.substringAfter("/blob/main/", "")
-        assertTrue(path, path.isNotEmpty() && java.io.File("..", path).isFile)
+        val url = FunAsrProtocol.DEPLOY_GUIDE
+        assertTrue(url, url.startsWith("https://github.com/rmn2178/nosih"))
+        val path = url.substringAfter("/blob/main/", "")
+        if (path.isNotEmpty()) {
+            assertTrue(path, java.io.File("..", path).isFile)
+        }
     }
 
     // 没送过音频(或太短)时服务端不给终结果,直接回 stopped:当没听清

@@ -46,6 +46,7 @@ import androidx.compose.material3.Icon
 import com.nosih.app.AppGraph
 import com.nosih.app.ThemeMode
 import com.nosih.i18n.tr
+import com.nosih.ui.LaunchToken
 import com.nosih.ui.theme.ButtonKind
 import com.nosih.ui.theme.IconBtn
 import com.nosih.ui.theme.NosihTheme
@@ -66,15 +67,28 @@ class QuickActionsConfigActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         widgetId = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
-        // Exported for the launcher: only configure a widget that really is one of ours.
-        val owner = AppWidgetManager.getInstance(this).getAppWidgetInfo(widgetId)?.provider?.packageName
-        if (widgetId == AppWidgetManager.INVALID_APPWIDGET_ID || owner != packageName) {
+        // Exported for the launcher: accept either an owned appWidgetId or a signed LaunchToken from the widget pencil.
+        val owner = if (widgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
+            AppWidgetManager.getInstance(this).getAppWidgetInfo(widgetId)?.provider?.packageName
+        } else {
+            null
+        }
+        val validLauncherWidget = widgetId != AppWidgetManager.INVALID_APPWIDGET_ID && owner == packageName
+        val validToken = LaunchToken.of(this).verify(
+            LaunchToken.widgetConfig(widgetId),
+            intent.getStringExtra(LaunchToken.EXTRA),
+        )
+        if (!validLauncherWidget && !validToken) {
             setResult(RESULT_CANCELED)
             finish()
             return
         }
         // Backing out of a first placement keeps the widget, with the tiles as they are.
-        setResult(RESULT_OK, result())
+        if (widgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
+            setResult(RESULT_OK, result())
+        } else {
+            setResult(RESULT_OK)
+        }
         val store = QuickTileStore.get(this)
         setContent {
             val theme by AppGraph.themeMode.collectAsState()
@@ -98,7 +112,11 @@ class QuickActionsConfigActivity : ComponentActivity() {
     private fun result() = Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
 
     private fun done() {
-        setResult(RESULT_OK, result())
+        if (widgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
+            setResult(RESULT_OK, result())
+        } else {
+            setResult(RESULT_OK)
+        }
         finish()
     }
 }

@@ -1,15 +1,31 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Themed-icon layer (Android 13+): the phone outline and the agent's touch as one flat colour, which the
-     system tints. Same geometry as docs/media/brand/icon.svg, whose 1024 tile is the 72dp visible window. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    <!-- Stylized NOSIH 'N' neural ribbon -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M34,70 L34,42 C34,37 39,35 43,38 L66,60 C70,63 74,60 74,55 L74,38 L68,38 L68,53 C68,54 67,55 66,54 L43,32 C37,27 28,31 28,40 L28,70 Z" />
+    <!-- Neural circuit nodes inside upper right -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M56,37 m-2.3,0 a2.3,2.3 0 1,0 4.6,0 a2.3,2.3 0 1,0 -4.6,0" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M62,35 m-2.3,0 a2.3,2.3 0 1,0 4.6,0 a2.3,2.3 0 1,0 -4.6,0" />
     <path
         android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="4.08"
+        android:strokeWidth="2.0"
+        android:strokeLineCap="round"
         android:fillColor="#00000000"
-        android:pathData="M48.37,31.5h11.26a7.73,7.73 0,0 1,7.73 7.73v29.54a7.73,7.73 0,0 1,-7.73 7.73h-11.26a7.73,7.73 0,0 1,-7.73 -7.73v-29.54a7.73,7.73 0,0 1,7.73 -7.73z" />
-    <path android:fillColor="#FFFFFFFF" android:pathData="M59.55,66.16m-4.08,0a4.08,4.08 0,1 1,8.16 0a4.08,4.08 0,1 1,-8.16 0" />
+        android:pathData="M56,39 L56,47 M62,37 L62,49" />
+    <!-- Lower orbital arc -->
+    <path
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="2.6"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000"
+        android:pathData="M30,74 C44,80 65,78 78,68" />
 </vector>

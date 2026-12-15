@@ -19,6 +19,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
@@ -394,6 +395,7 @@ class TaskExecutionContext internal constructor(
             triggeredFromUntrustedContent = triggeredFromUntrustedContent,
             provenance = request.provenance,
             stepIndex = currentStep,
+            taskId = taskId,
         )
         return when (evaluation) {
             SafetyEvaluation.Allow -> GateOutcome.Allowed
@@ -673,9 +675,9 @@ class NosihTaskCoordinator(
     /** `:nosih-core` [PauseFlag] hook used by [NosihTriggerRuntime]. */
     override fun paused(): Boolean = _globalPaused.value
 
-    /** Returns true when no foreground/UI task is currently occupying the device. */
+    /** Returns true when no active running/waiting/queued task slot is occupying the coordinator. */
     fun isIdle(): Boolean = synchronized(stateLock) {
-        taskMap.values.none { it.phase.isActive() }
+        taskMap.values.none { isForegroundActiveSlotLocked(it) }
     }
 
     /** Recovers tasks interrupted by an OS kill or crash and marks them resumable for UI. */
@@ -904,16 +906,46 @@ class NosihTaskCoordinator(
         return true
     }
 
-    /** Stops an active task cleanly, saving a resumable checkpoint so the user can tap Continue later. */
+    /** Stops an active or paused task cleanly, saving a resumable checkpoint so the user can tap Continue later. */
     fun stopTask(taskId: String? = null, reason: String = "Stopped by user"): Boolean {
         val targetId = taskId ?: _activeTask.value?.taskId ?: return false
-        val slot = activeSlots[targetId] ?: return false
-        slot.stopRequested = true
-        slot.stopReason = reason
-        slot.pauseGateDeferred?.complete(Unit)
-        slot.steerCoordinator.cancel()
+        val slot = activeSlots[targetId]
+        if (slot != null) {
+            slot.stopRequested = true
+            slot.stopReason = reason
+            slot.pauseGateDeferred?.complete(Unit)
+            slot.steerCoordinator.cancel()
+            takeoverController.cancelForTask(targetId)
+            slot.job?.cancel(CancellationException(reason))
+            return true
+        }
+        val stoppedState = synchronized(stateLock) {
+            val current = taskMap[targetId] ?: return false
+            if (current.phase != NosihTaskPhase.PAUSED) return false
+            val updated = current.copy(
+                phase = NosihTaskPhase.STOPPED,
+                statusLine = reason,
+                stopReason = reason,
+                canResume = true,
+                updatedAtMs = System.currentTimeMillis(),
+            )
+            taskMap[targetId] = updated
+            publishFlowsLocked()
+            updated
+        }
         takeoverController.cancelForTask(targetId)
-        slot.job?.cancel(CancellationException(reason))
+        checkpointStore.getCheckpoint(targetId)?.let { cp ->
+            checkpointStore.saveCheckpoint(
+                cp.copy(
+                    status = CheckpointStatus.STOPPED,
+                    stopReason = reason,
+                    canResume = true,
+                    updatedAtMs = stoppedState.updatedAtMs,
+                ),
+            )
+        }
+        _events.tryEmit(TaskCoordinatorEvent.TaskFinished(stoppedState))
+        notifyForegroundObserver()
         return true
     }
 
@@ -951,6 +983,22 @@ class NosihTaskCoordinator(
         hydrateFromCheckpoints()
     }
 
+    /** Cancels all active tasks, queued follow-ups, and coordinator coroutine jobs prior to hard wipe. */
+    fun cancelAllForWipe() {
+        activeSlots.values.forEach { slot ->
+            slot.stopRequested = true
+            slot.stopReason = "Wiped by user"
+            slot.pauseGateDeferred?.complete(Unit)
+            takeoverController.cancelForTask(slot.taskId)
+            slot.job?.cancel(CancellationException("Wiped by user"))
+        }
+        activeSlots.clear()
+        scope.coroutineContext.cancelChildren()
+        adpfBridge?.endInferenceBurst()
+        _tasks.value = emptyList()
+        _activeTask.value = null
+    }
+
     private suspend fun runTaskInSlot(request: NosihTaskRequest, slot: ActiveSlot) {
         val primarySemaphore = if (request.requiresUiSlot) uiAutomationSlot else backgroundSlots
         var finishedState: NosihTaskState? = null
@@ -958,7 +1006,7 @@ class NosihTaskCoordinator(
         var cancelled = false
         try {
             primarySemaphore.withPermit {
-                takeoverController.resetForTask()
+                takeoverController.resetForTask(request.taskId)
                 onTaskPocketLifecycle(request.taskId, true, request.unattended)
                 adpfBridge?.onTaskStarted(request.taskId)
                 adpfNotifiedStarted = true
@@ -1028,6 +1076,7 @@ class NosihTaskCoordinator(
             finishedState = finalizeFailure(request, reason)
         } finally {
             slot.resourceScope.close()
+            takeoverController.resetForTask(request.taskId)
             activeSlots.remove(request.taskId, slot)
             if (adpfNotifiedStarted) {
                 adpfBridge?.onTaskStopped(request.taskId)
@@ -1242,13 +1291,33 @@ class NosihTaskCoordinator(
         }
     }
 
+    private fun isForegroundActiveSlotLocked(state: NosihTaskState): Boolean {
+        if (!activeSlots.containsKey(state.taskId)) return false
+        return state.phase == NosihTaskPhase.QUEUED ||
+            state.phase == NosihTaskPhase.PREPARING ||
+            state.phase == NosihTaskPhase.RUNNING ||
+            state.phase == NosihTaskPhase.WAITING_APPROVAL ||
+            state.phase == NosihTaskPhase.WAITING_TAKEOVER
+    }
+
+    private fun phasePriority(phase: NosihTaskPhase): Int = when (phase) {
+        NosihTaskPhase.WAITING_TAKEOVER -> 6
+        NosihTaskPhase.WAITING_APPROVAL -> 5
+        NosihTaskPhase.RUNNING -> 4
+        NosihTaskPhase.PREPARING -> 3
+        NosihTaskPhase.QUEUED -> 2
+        NosihTaskPhase.PAUSED -> 1
+        else -> 0
+    }
+
     private fun publishFlowsLocked() {
         val ordered = taskMap.values.sortedWith(
-            compareByDescending<NosihTaskState> { it.phase.isActive() }
+            compareByDescending<NosihTaskState> { isForegroundActiveSlotLocked(it) }
+                .thenByDescending { phasePriority(it.phase) }
                 .thenByDescending { it.updatedAtMs },
         )
         _tasks.value = ordered
-        _activeTask.value = ordered.firstOrNull { it.phase.isActive() }
+        _activeTask.value = ordered.firstOrNull { isForegroundActiveSlotLocked(it) }
     }
 
     private fun notifyForegroundObserver() {

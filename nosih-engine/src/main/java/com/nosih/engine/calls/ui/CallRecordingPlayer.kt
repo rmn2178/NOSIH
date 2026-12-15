@@ -21,7 +21,9 @@ import com.nosih.engine.R
 import com.nosih.engine.ui.components.ButtonKind
 import com.nosih.engine.ui.components.ButtonSize
 import com.nosih.engine.ui.components.MikaButton
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -42,8 +44,9 @@ internal fun CallRecordingPlayer(id: String, access: CallRecordingAccess) {
     var present by remember(id) { mutableStateOf(access.exists(id)) }
     var player by remember(id) { mutableStateOf<MediaPlayer?>(null) }
     var loading by remember(id) { mutableStateOf(false) }
+    var deleted by remember(id) { mutableStateOf(false) }
     var disposed by remember(id) { mutableStateOf(false) }
-    val temp = remember(id) { File(context.cacheDir, "call-recording-play.wav") }
+    var activeFile by remember(id) { mutableStateOf<File?>(null) }
     fun stop() {
         val active = player
         player = null
@@ -51,7 +54,11 @@ internal fun CallRecordingPlayer(id: String, access: CallRecordingAccess) {
             runCatching { active.stop() }
             runCatching { active.release() }
         }
-        temp.delete()
+        val toDelete = activeFile
+        activeFile = null
+        if (toDelete != null) {
+            CoroutineScope(Dispatchers.IO).launch { runCatching { toDelete.delete() } }
+        }
     }
     DisposableEffect(id) {
         disposed = false
@@ -66,29 +73,68 @@ internal fun CallRecordingPlayer(id: String, access: CallRecordingAccess) {
             text = stringResource(if (player != null) R.string.calls_recording_stop else R.string.calls_recording_play),
             onClick = {
                 if (player != null) stop()
-                else if (!loading) scope.launch {
+                else if (!loading && !deleted) scope.launch {
                     loading = true
-                    val file = withContext(Dispatchers.IO) { runCatching { access.open(id, temp) }.getOrNull() }
-                    loading = false
-                    if (disposed) { temp.delete(); return@launch }
-                    if (file == null) { present = access.exists(id); return@launch }
-                    val mp = MediaPlayer()
-                    val started = runCatching {
-                        mp.setDataSource(file.path)
-                        mp.setOnCompletionListener { stop() }
-                        mp.setOnErrorListener { _, _, _ -> stop(); true }
-                        mp.prepare()
-                        mp.start()
-                        mp
-                    }.getOrElse {
-                        runCatching { mp.release() }
-                        null
+                    var temp: File? = null
+                    var opened: File? = null
+                    var handedOff = false
+                    try {
+                        temp = withContext(Dispatchers.IO) {
+                            runCatching { File.createTempFile("call-play-", ".wav", context.cacheDir) }.getOrNull()
+                        }
+                        val tempFile = temp ?: return@launch
+                        opened = withContext(Dispatchers.IO) { runCatching { access.open(id, tempFile) }.getOrNull() }
+                        if (disposed || deleted) return@launch
+                        val playable = opened
+                        if (playable == null) {
+                            present = withContext(Dispatchers.IO) { access.exists(id) }
+                            return@launch
+                        }
+                        val prepared = withContext(Dispatchers.IO) {
+                            val mp = MediaPlayer()
+                            runCatching {
+                                mp.setDataSource(playable.path)
+                                mp.prepare()
+                                mp
+                            }.getOrElse {
+                                runCatching { mp.release() }
+                                null
+                            }
+                        }
+                        if (prepared == null) return@launch
+                        if (disposed || deleted) {
+                            runCatching { prepared.release() }
+                            return@launch
+                        }
+                        val started = runCatching {
+                            prepared.setOnCompletionListener { stop() }
+                            prepared.setOnErrorListener { _, _, _ -> stop(); true }
+                            prepared.start()
+                            prepared
+                        }.getOrElse {
+                            runCatching { prepared.release() }
+                            null
+                        }
+                        if (started != null && !disposed && !deleted) {
+                            player = started
+                            activeFile = playable
+                            handedOff = true
+                        } else if (started != null) {
+                            runCatching { started.stop() }
+                            runCatching { started.release() }
+                        }
+                    } finally {
+                        loading = false
+                        if (!handedOff) {
+                            withContext(NonCancellable + Dispatchers.IO) {
+                                temp?.delete()
+                                if (opened != null && opened != temp) opened.delete()
+                            }
+                        }
                     }
-                    player = started
-                    if (started == null) temp.delete()
                 }
             },
-            enabled = !loading,
+            enabled = !loading && !deleted,
             kind = ButtonKind.Tonal,
             size = ButtonSize.Small,
             modifier = Modifier.weight(1f).testTag("call-record-recording-play"),
@@ -96,9 +142,15 @@ internal fun CallRecordingPlayer(id: String, access: CallRecordingAccess) {
         MikaButton(
             text = stringResource(R.string.calls_recording_delete),
             onClick = {
+                if (loading || deleted) return@MikaButton
+                deleted = true
                 stop()
-                scope.launch { access.delete(id); present = false }
+                scope.launch {
+                    withContext(Dispatchers.IO) { access.delete(id) }
+                    present = false
+                }
             },
+            enabled = !loading && !deleted,
             kind = ButtonKind.Text,
             size = ButtonSize.Small,
             modifier = Modifier.weight(1f).testTag("call-record-recording-delete"),

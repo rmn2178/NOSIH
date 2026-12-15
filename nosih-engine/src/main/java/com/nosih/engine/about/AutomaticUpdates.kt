@@ -1,6 +1,8 @@
 package com.nosih.engine.about
 
+import android.Manifest
 import android.content.Context
+import com.nosih.engine.ManifestPermissions
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -20,18 +22,22 @@ import kotlinx.coroutines.withContext
 
 /** 自动下载复用更新任务；进程存活时离开前台仍继续，回来再看结果。 */
 internal class AutomaticUpdates(context: Context, private val updater: ApkUpdater) {
+    private val appContext = context.applicationContext ?: context
+    private val canInstallPackages: Boolean =
+        ManifestPermissions.hasDeclared(appContext, Manifest.permission.REQUEST_INSTALL_PACKAGES)
     private val connectivity = context.getSystemService(ConnectivityManager::class.java)
     private val prefs = context.getSharedPreferences("automatic-updates", Context.MODE_PRIVATE)
-    private val _enabled = MutableStateFlow(prefs.getBoolean("enabled", false))
+    private val _enabled = MutableStateFlow(canInstallPackages && prefs.getBoolean("enabled", false))
     val enabled = _enabled.asStateFlow()
     private val _ready = MutableStateFlow<ReleaseInfo?>(null)
     val ready = _ready.asStateFlow()
     private var dismissedUrl: String? = null
 
     fun setEnabled(enabled: Boolean) {
-        prefs.edit().putBoolean("enabled", enabled).apply()
-        _enabled.value = enabled
-        if (!enabled) _ready.value = null
+        val effective = canInstallPackages && enabled
+        prefs.edit().putBoolean("enabled", effective).apply()
+        _enabled.value = effective
+        if (!effective) _ready.value = null
     }
 
     fun dismiss(release: ReleaseInfo) {
@@ -40,6 +46,7 @@ internal class AutomaticUpdates(context: Context, private val updater: ApkUpdate
     }
 
     suspend fun watch(updates: StateFlow<UpdateState>) {
+        if (!canInstallPackages) return
         combine(enabled, updates, wifiNetworks()) { on, state, wifi ->
             state.update?.takeIf { on && it.apkUrl != null } to wifi
         }.distinctUntilChanged().collectLatest { (release, wifi) ->

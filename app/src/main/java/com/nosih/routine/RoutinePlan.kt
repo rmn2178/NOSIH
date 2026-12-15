@@ -64,6 +64,9 @@ object RoutinePlan {
     /** How often paused place routines check whether location is back (besides the location-change broadcast). */
     const val PLACES_RETRY_MS = 15 * 60_000L
 
+    /** Backoff before re-waking for an unshown past-due reminder, preventing alarm/fsync storms. */
+    const val REMINDER_RETRY_MS = 15 * 60_000L
+
     /**
      * Whether paused place routines should register their geofences again now: only while paused and once location
      * is on again (registering with location off just fails with GEOFENCE_NOT_AVAILABLE).
@@ -82,9 +85,10 @@ object RoutinePlan {
         now: ZonedDateTime,
         placesRetryAt: Long? = null,
     ): Instant? {
+        val nowMs = now.toInstant().toEpochMilli()
         val times = buildList {
             routines.forEach { r -> NextRun.compute(r, now)?.let { add(it.toInstant().toEpochMilli()) } }
-            reminders.forEach { add(it.at) }
+            reminders.forEach { add(if (it.at <= nowMs) nowMs + REMINDER_RETRY_MS else it.at) }
             fires.forEach { add(it.at) }
             calendarRefreshAt?.let { add(it) }
             placesRetryAt?.let { add(it) }

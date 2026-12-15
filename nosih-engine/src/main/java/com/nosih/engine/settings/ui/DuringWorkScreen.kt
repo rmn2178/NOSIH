@@ -7,7 +7,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Alignment
 import com.nosih.engine.i18n.trPlural
+import android.content.ComponentName
+import android.content.Context
+import android.content.pm.PackageManager
 import com.nosih.engine.R
+import com.nosih.engine.task.ExternalScheduleReceiver
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.res.stringResource
@@ -154,14 +158,17 @@ fun DuringWorkScreen(
                 onClick = onOpenUsageLimits,
                 modifier = Modifier.testTag("work-usage-limits"),
             ) { RowChevron() }
-            // 允许外部脚本经广播建定时任务;默认关,开着时仍受每分钟限流并标记来源
-            ListRow(
-                MikaIcons.Code, stringResource(R.string.settings_external_schedule),
-                stringResource(R.string.settings_external_schedule_sub),
-                onClick = { onExternalSchedule(!externalSchedule) },
-                modifier = Modifier.focusHighlightTarget(SettingsFocusKey.EXTERNAL_SCHEDULE),
-            ) {
-                MikaSwitch(externalSchedule, onExternalSchedule, Modifier.testTag("work-external-schedule"))
+            // 允许外部脚本经广播建定时任务;接收器在清单中被移除或禁用时隐藏该项
+            val externalScheduleAvailable = remember(context) { isExternalScheduleReceiverAvailable(context) }
+            if (externalScheduleAvailable) {
+                ListRow(
+                    MikaIcons.Code, stringResource(R.string.settings_external_schedule),
+                    stringResource(R.string.settings_external_schedule_sub),
+                    onClick = { onExternalSchedule(!externalSchedule) },
+                    modifier = Modifier.focusHighlightTarget(SettingsFocusKey.EXTERNAL_SCHEDULE),
+                ) {
+                    MikaSwitch(externalSchedule, onExternalSchedule, Modifier.testTag("work-external-schedule"))
+                }
             }
         }
     }
@@ -217,6 +224,20 @@ private fun StepButton(sign: String, enabled: Boolean, tag: String, onClick: () 
         contentAlignment = Alignment.Center,
     ) {
         Text(sign, style = MikaType.Title, color = if (enabled) c.ink else c.ink3)
+    }
+}
+
+internal fun isExternalScheduleReceiverAvailable(context: Context): Boolean {
+    val pm = context.packageManager ?: return false
+    val component = ComponentName(context, ExternalScheduleReceiver::class.java)
+    val info = runCatching { pm.getReceiverInfo(component, 0) }.getOrNull() ?: return false
+    if (!info.exported) return false
+    return when (pm.getComponentEnabledSetting(component)) {
+        PackageManager.COMPONENT_ENABLED_STATE_ENABLED -> true
+        PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+        PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER,
+        PackageManager.COMPONENT_ENABLED_STATE_DISABLED_UNTIL_USED -> false
+        else -> info.enabled
     }
 }
 

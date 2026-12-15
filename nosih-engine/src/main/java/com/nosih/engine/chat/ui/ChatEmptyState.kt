@@ -13,6 +13,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,6 +42,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
@@ -52,6 +54,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nosih.engine.settings.RecommendedTask
+import com.nosih.engine.ui.theme.MetallicSilver
 import com.nosih.engine.ui.theme.MikaIcons
 import com.nosih.engine.ui.theme.MikaMotion
 import com.nosih.engine.ui.theme.MikaTheme
@@ -141,12 +144,17 @@ private fun LinkedIdea(linked: Linked?, reduceMotion: Boolean, onPick: (Linked) 
         label = "linked-idea",
     ) { item ->
         if (item == null) return@AnimatedContent
-        val shape = RoundedCornerShape(20.dp)
+        val shape = RoundedCornerShape(22.dp)
+        val borderBrush = Brush.horizontalGradient(
+            if (c.isDark) listOf(MetallicSilver.copy(alpha = 0.28f), c.accent.copy(alpha = 0.42f))
+            else listOf(c.edge, c.accent.copy(alpha = 0.35f)),
+        )
         Row(
             Modifier.widthIn(max = 340.dp).clip(shape)
-                .background(c.fill)
+                .background(c.surface)
+                .border(0.75.dp, borderBrush, shape)
                 .clickable(role = Role.Button) { onPick(item) }
-                .padding(start = 7.dp, end = 10.dp, top = 7.dp, bottom = 7.dp)
+                .padding(start = 8.dp, end = 12.dp, top = 8.dp, bottom = 8.dp)
                 .testTag("empty-linked-idea"),
             verticalAlignment = Alignment.CenterVertically,
         ) {

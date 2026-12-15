@@ -1,7 +1,0 @@
-[package]
-name = "nosih-iqoo16-bench"
-version = "0.1.0"
-edition = "2021"
-description = "Zero-dependency Rust verification, iQOO 16 (SM8975) continuous soak runner, and benchmark scorer for NOSIH"
-
-[dependencies]

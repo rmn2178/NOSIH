@@ -46,9 +46,39 @@
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
-    <uses-permission
-        android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
-        tools:ignore="ScopedStorage" />
+    <!-- Strip high-risk SMS, call-log, contacts, APK-installer, and privileged permissions merged from :nosih-engine
+         so Google Play Protect does not flag the APK as a phishing/dropper/spyware app. -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:node="remove" />
+    <uses-permission android:name="android.permission.RECEIVE_SMS" tools:node="remove" />
+    <uses-permission android:name="android.permission.READ_SMS" tools:node="remove" />
+    <uses-permission android:name="android.permission.SEND_SMS" tools:node="remove" />
+    <uses-permission android:name="android.permission.READ_CALL_LOG" tools:node="remove" />
+    <uses-permission android:name="android.permission.WRITE_CALL_LOG" tools:node="remove" />
+    <uses-permission android:name="android.permission.CALL_PHONE" tools:node="remove" />
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" tools:node="remove" />
+    <uses-permission android:name="android.permission.READ_CONTACTS" tools:node="remove" />
+    <uses-permission android:name="android.permission.WRITE_CONTACTS" tools:node="remove" />
+    <uses-permission android:name="android.permission.CALL_COMPANION_APP" tools:node="remove" />
+    <uses-permission android:name="android.permission.MANAGE_ONGOING_CALLS" tools:node="remove" />
+    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" tools:node="remove" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" tools:node="remove" />
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" tools:node="remove" />
+    <uses-permission android:name="com.android.permission.GET_INSTALLED_APPS" tools:node="remove" />
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:node="remove" />
+    <uses-permission android:name="android.permission.WRITE_SETTINGS" tools:node="remove" />
+    <!-- Strip all 12 Health Connect permissions merged from :nosih-engine since HealthPermissionsRationale is stripped. -->
+    <uses-permission android:name="android.permission.health.READ_STEPS" tools:node="remove" />
+    <uses-permission android:name="android.permission.health.READ_HEART_RATE" tools:node="remove" />
+    <uses-permission android:name="android.permission.health.READ_SLEEP" tools:node="remove" />
+    <uses-permission android:name="android.permission.health.READ_DISTANCE" tools:node="remove" />
+    <uses-permission android:name="android.permission.health.READ_ACTIVE_CALORIES_BURNED" tools:node="remove" />
+    <uses-permission android:name="android.permission.health.READ_TOTAL_CALORIES_BURNED" tools:node="remove" />
+    <uses-permission android:name="android.permission.health.READ_WEIGHT" tools:node="remove" />
+    <uses-permission android:name="android.permission.health.READ_EXERCISE" tools:node="remove" />
+    <uses-permission android:name="android.permission.health.WRITE_STEPS" tools:node="remove" />
+    <uses-permission android:name="android.permission.health.WRITE_DISTANCE" tools:node="remove" />
+    <uses-permission android:name="android.permission.health.WRITE_ACTIVE_CALORIES_BURNED" tools:node="remove" />
+    <uses-permission android:name="android.permission.health.WRITE_WEIGHT" tools:node="remove" />
 
     <queries>
         <intent>
@@ -312,6 +342,10 @@
             android:theme="@style/Theme.Nosih" />
 
         <receiver
+            android:name=".taskengine.NosihTaskActionReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".taskengine.NosihTriggerAlarmReceiver"
             android:exported="false">
             <intent-filter>
@@ -319,9 +353,54 @@
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
                 <action android:name="android.intent.action.TIME_SET" />
-                <action android:name="android.intent.action.ACTION_POWER_CONNECTED" />
             </intent-filter>
         </receiver>
+
+        <!-- Remove duplicate, unused, or unprotected components merged from :nosih-engine -->
+        <receiver
+            android:name="com.nosih.engine.task.ExternalScheduleReceiver"
+            tools:node="remove" />
+        <activity-alias
+            android:name="com.nosih.engine.HealthPermissionsRationale"
+            tools:node="remove" />
+        <service
+            android:name="com.nosih.engine.a11y.NosihEngineAccessibilityService"
+            tools:node="remove" />
+        <activity
+            android:name="com.nosih.engine.assist.NosihAssistActivity"
+            tools:node="remove" />
+        <service
+            android:name="com.nosih.engine.assist.NosihEngineVoiceInteractionService"
+            tools:node="remove" />
+        <service
+            android:name="com.nosih.engine.assist.NosihEngineVoiceSessionService"
+            tools:node="remove" />
+        <service
+            android:name="com.nosih.engine.assist.NosihEngineRecognitionService"
+            tools:node="remove" />
+        <service
+            android:name="com.nosih.engine.calls.NosihInCallService"
+            tools:node="remove" />
+        <service
+            android:name="com.nosih.engine.calls.CallStandbyService"
+            tools:node="remove" />
+        <service
+            android:name="com.nosih.engine.calls.CallStandbyRecoveryJob"
+            tools:node="remove" />
+        <receiver
+            android:name="com.nosih.engine.calls.CallNotificationAction"
+            tools:node="remove" />
+        <receiver
+            android:name="com.nosih.engine.calls.OwnerReplyReceiver"
+            tools:node="remove" />
+        <!-- Keep :nosih-engine MainActivity internal-only and strip external SEND/QS_TILE_PREFERENCES intent-filters
+             so external shares/tile actions always route to :app's com.nosih.ui.MainActivity. -->
+        <activity
+            android:name="com.nosih.engine.ui.MainActivity"
+            android:exported="false"
+            tools:replace="android:exported">
+            <intent-filter tools:node="removeAll" />
+        </activity>
     </application>
 
 </manifest>

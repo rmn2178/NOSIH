@@ -63,23 +63,30 @@ fun IconBtn(
     }
 }
 
-/** Black (text-colour) filled circle, 44dp: send. */
+/** Ice-Cyan / Deep-Cyan filled circle, 44dp: send. */
 @Composable
 fun SendCircle(onClick: () -> Unit, enabled: Boolean, modifier: Modifier = Modifier, size: Dp = 44.dp) {
     Box(
         modifier
             .size(size)
             .clip(CircleShape)
-            .background(if (enabled) pu.primary else pu.primary.copy(alpha = 0.3f))
+            .background(if (enabled) pu.primary else pu.primary.copy(alpha = 0.24f))
+            .then(
+                if (enabled) {
+                    Modifier.border(1.dp, pu.silver.copy(alpha = if (pu.dark) 0.45f else 0.35f), CircleShape)
+                } else {
+                    Modifier
+                },
+            )
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = tr("Send", "보내기") },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(PuIcons.Send, null, tint = if (enabled) pu.onPrimary else pu.onPrimary.copy(alpha = 0.8f), modifier = Modifier.size(if (size < 44.dp) 18.dp else 20.dp))
+        Icon(PuIcons.Send, null, tint = if (enabled) pu.onPrimary else pu.textSub.copy(alpha = 0.65f), modifier = Modifier.size(if (size < 44.dp) 18.dp else 20.dp))
     }
 }
 
-/** Black filled circle with a white rounded square: stop. */
+/** Accent filled circle with a rounded square: stop. */
 @Composable
 fun StopCircle(onClick: () -> Unit, modifier: Modifier = Modifier) {
     Box(
@@ -87,6 +94,7 @@ fun StopCircle(onClick: () -> Unit, modifier: Modifier = Modifier) {
             .size(44.dp)
             .clip(CircleShape)
             .background(pu.primary)
+            .border(1.dp, nosihMetallicBorderBrush(accentRim = true), CircleShape)
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = tr("Stop", "중단") },
         contentAlignment = Alignment.Center,
@@ -95,7 +103,7 @@ fun StopCircle(onClick: () -> Unit, modifier: Modifier = Modifier) {
     }
 }
 
-/** The boards' switch: [width]×[height], filled with the text colour when on. */
+/** The boards' switch: [width]×[height], filled with the neural accent colour when on. */
 @Composable
 fun PuSwitch(
     checked: Boolean,
@@ -127,7 +135,7 @@ fun PuSwitch(
     }
 }
 
-/** ModelSheet radio: 20dp ring, a thick text-colour ring when selected. */
+/** ModelSheet radio: 20dp ring, a thick neural accent ring when selected. */
 @Composable
 fun PuRadio(selected: Boolean, modifier: Modifier = Modifier) {
     Box(
@@ -137,33 +145,37 @@ fun PuRadio(selected: Boolean, modifier: Modifier = Modifier) {
     )
 }
 
-/** The segmented control from ModelSheet (`.seg`). */
+/** The segmented control from ModelSheet (`.seg`) styled with an Obsidian Neural metallic hairline. */
 @Composable
 fun <T> Segmented(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit, modifier: Modifier = Modifier) {
+    val trackShape = RoundedCornerShape(14.dp)
     Row(
         modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(trackShape)
             .background(pu.segmentBg)
+            .border(1.dp, pu.line, trackShape)
             .padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         for ((value, label) in options) {
             val on = value == selected
+            val itemShape = RoundedCornerShape(11.dp)
             Box(
                 Modifier
                     .weight(1f)
                     .height(40.dp)
-                    .then(if (on) Modifier.shadow(1.dp, RoundedCornerShape(10.dp)) else Modifier)
-                    .clip(RoundedCornerShape(10.dp))
+                    .then(if (on) Modifier.shadow(1.dp, itemShape) else Modifier)
+                    .clip(itemShape)
                     .background(if (on) pu.segmentOn else Color.Transparent)
+                    .then(if (on) Modifier.border(1.dp, nosihMetallicBorderBrush(accentRim = false), itemShape) else Modifier)
                     .selectable(selected = on, role = Role.RadioButton, onClick = { onSelect(value) }),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     label,
                     fontSize = 14.sp,
-                    fontWeight = if (on) FontWeight.Medium else FontWeight.Normal,
+                    fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
                     color = if (on) pu.text else pu.text2,
                 )
             }
@@ -171,14 +183,16 @@ fun <T> Segmented(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> 
     }
 }
 
-/** The orange "빠름" tag next to the model name. */
+/** The signature Ice-Cyan "Fast" badge next to the model name. */
 @Composable
 fun FastTag(modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(8.dp)
     Text(
         tr("Fast", "빠름"),
         modifier = modifier
-            .clip(RoundedCornerShape(6.dp))
+            .clip(shape)
             .background(pu.accentSoft)
+            .border(0.75.dp, pu.accentBorder, shape)
             .padding(horizontal = 6.dp, vertical = 2.dp),
         fontSize = 11.sp,
         lineHeight = 14.sp,
@@ -189,7 +203,7 @@ fun FastTag(modifier: Modifier = Modifier) {
 
 enum class ButtonKind { PRIMARY, OUTLINE, DANGER }
 
-/** The boards' 48dp card buttons (`.bp` filled with the text colour, `.bo` outlined). */
+/** The boards' 48dp card buttons (`.bp` filled with the neural accent, `.bo` metallic-rimmed). */
 @Composable
 fun PuButton(
     text: String,
@@ -197,7 +211,7 @@ fun PuButton(
     modifier: Modifier = Modifier,
     kind: ButtonKind = ButtonKind.PRIMARY,
     height: Dp = 48.dp,
-    radius: Dp = 14.dp,
+    radius: Dp = 16.dp,
     enabled: Boolean = true,
     loading: Boolean = false,
     fontSize: Int = 15,
@@ -214,7 +228,13 @@ fun PuButton(
             .then(if (maxLines == 1) Modifier.height(height) else Modifier.heightIn(min = height))
             .clip(shape)
             .background(if (enabled) bg else bg.copy(alpha = 0.4f))
-            .then(if (kind == ButtonKind.OUTLINE) Modifier.border(1.dp, pu.inputBorder, shape) else Modifier)
+            .then(
+                if (kind == ButtonKind.OUTLINE) {
+                    Modifier.border(1.dp, nosihMetallicBorderBrush(accentRim = false), shape)
+                } else {
+                    Modifier
+                },
+            )
             .clickable(enabled = enabled && !loading, role = Role.Button, onClick = onClick)
             .padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center,
@@ -222,7 +242,7 @@ fun PuButton(
         if (loading) {
             CircularProgressIndicator(Modifier.size(20.dp), color = fg, strokeWidth = 2.dp)
         } else {
-            Text(text, fontSize = fontSize.sp, fontWeight = FontWeight.Medium, color = fg, textAlign = TextAlign.Center, maxLines = maxLines)
+            Text(text, fontSize = fontSize.sp, fontWeight = FontWeight.SemiBold, color = fg, textAlign = TextAlign.Center, maxLines = maxLines)
         }
     }
 }

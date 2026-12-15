@@ -28,7 +28,7 @@ public:
 
 private:
     std::string path_;
-    bool is_model_dir_ = true;
+    [[maybe_unused]] bool is_model_dir_ = true;
 
 #ifdef USE_HF_TOKENIZERS
     std::unique_ptr<tokenizers::Tokenizer> tokenizer_;

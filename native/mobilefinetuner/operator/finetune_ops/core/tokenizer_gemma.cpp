@@ -12,6 +12,39 @@
 
 namespace {
 
+bool parse_hex4(const std::string& s, size_t pos, uint32_t& out) {
+    if (pos + 4 > s.size()) return false;
+    uint32_t val = 0;
+    for (size_t k = 0; k < 4; ++k) {
+        char ch = s[pos + k];
+        val <<= 4;
+        if (ch >= '0' && ch <= '9') val |= static_cast<uint32_t>(ch - '0');
+        else if (ch >= 'a' && ch <= 'f') val |= static_cast<uint32_t>(ch - 'a' + 10);
+        else if (ch >= 'A' && ch <= 'F') val |= static_cast<uint32_t>(ch - 'A' + 10);
+        else return false;
+    }
+    out = val;
+    return true;
+}
+
+void append_utf8_codepoint(std::string& out, uint32_t cp) {
+    if (cp < 0x80u) {
+        out.push_back(static_cast<char>(cp));
+    } else if (cp < 0x800u) {
+        out.push_back(static_cast<char>(0xC0u | (cp >> 6)));
+        out.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
+    } else if (cp < 0x10000u) {
+        out.push_back(static_cast<char>(0xE0u | (cp >> 12)));
+        out.push_back(static_cast<char>(0x80u | ((cp >> 6) & 0x3Fu)));
+        out.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
+    } else if (cp <= 0x10FFFFu) {
+        out.push_back(static_cast<char>(0xF0u | (cp >> 18)));
+        out.push_back(static_cast<char>(0x80u | ((cp >> 12) & 0x3Fu)));
+        out.push_back(static_cast<char>(0x80u | ((cp >> 6) & 0x3Fu)));
+        out.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
+    }
+}
+
 std::string unescape_json_string(const std::string& s) {
     std::string result;
     result.reserve(s.size());
@@ -23,28 +56,32 @@ std::string unescape_json_string(const std::string& s) {
                 case 'n': result.push_back('\n'); i++; break;
                 case 't': result.push_back('\t'); i++; break;
                 case 'r': result.push_back('\r'); i++; break;
+                case 'b': result.push_back('\b'); i++; break;
+                case 'f': result.push_back('\f'); i++; break;
+                case '/': result.push_back('/'); i++; break;
                 case '\\': result.push_back('\\'); i++; break;
                 case '"': result.push_back('"'); i++; break;
-                case 'u':
-                    if (i + 5 < s.size()) {
-                        std::string hex = s.substr(i + 2, 4);
-                        int codepoint = std::stoi(hex, nullptr, 16);
-                        if (codepoint < 0x80) {
-                            result.push_back(static_cast<char>(codepoint));
-                        } else if (codepoint < 0x800) {
-                            result.push_back(static_cast<char>(0xC0 | (codepoint >> 6)));
-                            result.push_back(static_cast<char>(0x80 | (codepoint & 0x3F)));
-                        } else {
-                            result.push_back(static_cast<char>(0xE0 | (codepoint >> 12)));
-                            result.push_back(static_cast<char>(0x80 | ((codepoint >> 6) & 0x3F)));
-                            result.push_back(static_cast<char>(0x80 | (codepoint & 0x3F)));
+                case 'u': {
+                    uint32_t codepoint = 0;
+                    if (parse_hex4(s, i + 2, codepoint)) {
+                        if (codepoint >= 0xD800u && codepoint <= 0xDBFFu &&
+                            i + 11 < s.size() && s[i + 6] == '\\' && s[i + 7] == 'u') {
+                            uint32_t low = 0;
+                            if (parse_hex4(s, i + 8, low) && low >= 0xDC00u && low <= 0xDFFFu) {
+                                codepoint = 0x10000u + (((codepoint - 0xD800u) << 10) | (low - 0xDC00u));
+                                append_utf8_codepoint(result, codepoint);
+                                i += 11;
+                                break;
+                            }
                         }
+                        append_utf8_codepoint(result, codepoint);
                         i += 5;
                     } else {
                         result.push_back(next);
                         i++;
                     }
                     break;
+                }
                 default:
                     result.push_back(next);
                     i++;
@@ -227,7 +264,8 @@ void GemmaTokenizer::load_tokenizer_json() {
     std::string vocab_block = extract_json_block(content, vocab_start, '{', '}');
     parse_vocab_block(vocab_block);
 
-    size_t merges_key = content.find("\"merges\"", vocab_key);
+    size_t merges_search_start = vocab_start + vocab_block.size();
+    size_t merges_key = content.find("\"merges\"", merges_search_start);
     if (merges_key == std::string::npos) {
         throw std::runtime_error("tokenizer.json missing \"merges\" array");
     }

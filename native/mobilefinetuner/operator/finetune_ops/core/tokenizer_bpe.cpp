@@ -19,33 +19,71 @@
 
 // Lightweight JSON parser (supports \uXXXX escape sequences)
 namespace simple_json {
+    static bool parse_hex4(const std::string& s, size_t pos, uint32_t& out) {
+        if (pos + 4 > s.size()) return false;
+        uint32_t val = 0;
+        for (size_t k = 0; k < 4; ++k) {
+            char ch = s[pos + k];
+            val <<= 4;
+            if (ch >= '0' && ch <= '9') val |= static_cast<uint32_t>(ch - '0');
+            else if (ch >= 'a' && ch <= 'f') val |= static_cast<uint32_t>(ch - 'a' + 10);
+            else if (ch >= 'A' && ch <= 'F') val |= static_cast<uint32_t>(ch - 'A' + 10);
+            else return false;
+        }
+        out = val;
+        return true;
+    }
+
+    static void append_utf8_codepoint(std::string& out, uint32_t cp) {
+        if (cp < 0x80u) {
+            out.push_back(static_cast<char>(cp));
+        } else if (cp < 0x800u) {
+            out.push_back(static_cast<char>(0xC0u | (cp >> 6)));
+            out.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
+        } else if (cp < 0x10000u) {
+            out.push_back(static_cast<char>(0xE0u | (cp >> 12)));
+            out.push_back(static_cast<char>(0x80u | ((cp >> 6) & 0x3Fu)));
+            out.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
+        } else if (cp <= 0x10FFFFu) {
+            out.push_back(static_cast<char>(0xF0u | (cp >> 18)));
+            out.push_back(static_cast<char>(0x80u | ((cp >> 12) & 0x3Fu)));
+            out.push_back(static_cast<char>(0x80u | ((cp >> 6) & 0x3Fu)));
+            out.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
+        }
+    }
+
     static std::string unescape_json_string(const std::string& s) {
         std::string result;
+        result.reserve(s.size());
         for (size_t i = 0; i < s.size(); ++i) {
             if (s[i] == '\\' && i + 1 < s.size()) {
                 char next = s[i+1];
                 if (next == 'n') { result += '\n'; i++; }
                 else if (next == 't') { result += '\t'; i++; }
                 else if (next == 'r') { result += '\r'; i++; }
+                else if (next == 'b') { result += '\b'; i++; }
+                else if (next == 'f') { result += '\f'; i++; }
+                else if (next == '/') { result += '/'; i++; }
                 else if (next == '\\') { result += '\\'; i++; }
                 else if (next == '"') { result += '"'; i++; }
-                else if (next == 'u' && i + 5 < s.size()) {
-                    // \uXXXX
-                    std::string hex = s.substr(i+2, 4);
-                    int codepoint = std::stoi(hex, nullptr, 16);
-                    
-                    // UTF-8 encoding
-                    if (codepoint < 0x80) {
-                        result += static_cast<char>(codepoint);
-                    } else if (codepoint < 0x800) {
-                        result += static_cast<char>(0xC0 | (codepoint >> 6));
-                        result += static_cast<char>(0x80 | (codepoint & 0x3F));
+                else if (next == 'u') {
+                    uint32_t codepoint = 0;
+                    if (parse_hex4(s, i + 2, codepoint)) {
+                        if (codepoint >= 0xD800u && codepoint <= 0xDBFFu &&
+                            i + 11 < s.size() && s[i + 6] == '\\' && s[i + 7] == 'u') {
+                            uint32_t low = 0;
+                            if (parse_hex4(s, i + 8, low) && low >= 0xDC00u && low <= 0xDFFFu) {
+                                codepoint = 0x10000u + (((codepoint - 0xD800u) << 10) | (low - 0xDC00u));
+                                append_utf8_codepoint(result, codepoint);
+                                i += 11;
+                                continue;
+                            }
+                        }
+                        append_utf8_codepoint(result, codepoint);
+                        i += 5;
                     } else {
-                        result += static_cast<char>(0xE0 | (codepoint >> 12));
-                        result += static_cast<char>(0x80 | ((codepoint >> 6) & 0x3F));
-                        result += static_cast<char>(0x80 | (codepoint & 0x3F));
+                        result += s[i];
                     }
-                    i += 5;
                 } else {
                     result += s[i];
                 }
@@ -107,9 +145,39 @@ namespace simple_json {
         if (start == std::string::npos) return tokens;
         start = content.find('[', start);
         if (start == std::string::npos) return tokens;
-        size_t close = content.find(']', start);
+
+        // String- and bracket-depth-aware scan so ']' inside token strings
+        // such as "[PAD]" or "[/INST]" does not prematurely truncate the array.
+        int depth = 0;
+        bool in_string = false;
+        bool escape = false;
+        size_t close = std::string::npos;
+        for (size_t i = start; i < content.size(); ++i) {
+            char c = content[i];
+            if (in_string) {
+                if (escape) {
+                    escape = false;
+                } else if (c == '\\') {
+                    escape = true;
+                } else if (c == '"') {
+                    in_string = false;
+                }
+                continue;
+            }
+            if (c == '"') {
+                in_string = true;
+            } else if (c == '[') {
+                ++depth;
+            } else if (c == ']') {
+                --depth;
+                if (depth == 0) {
+                    close = i;
+                    break;
+                }
+            }
+        }
         if (close == std::string::npos) return tokens;
-        std::string slice = content.substr(start, close - start);
+        std::string slice = content.substr(start, close - start + 1);
 
         std::regex item_re(
             R"REGEX("id"\s*:\s*(\d+)[^}]*?"content"\s*:\s*"((?:[^"\\]|\\.)*)"[^}]*?"special"\s*:\s*(true|false))REGEX",
@@ -1097,30 +1165,40 @@ std::vector<int> QwenBPETokenizer::encode(const std::string& text,
 
 std::string QwenBPETokenizer::decode(const std::vector<int>& ids,
                                      bool skip_special_tokens) {
-    std::string unicode_text;
+    std::string output;
+    std::string bpe_buffer;
+
+    auto flush_bpe = [&]() {
+        if (!bpe_buffer.empty()) {
+            output += unicode_to_bytes(bpe_buffer);
+            bpe_buffer.clear();
+        }
+    };
 
     for (int id : ids) {
+        auto add_it = id_to_added_.find(id);
         if (skip_special_tokens) {
             if ((id == eos_token_id_) || (id == pad_token_id_) || (id == bos_token_id_)) continue;
-            auto add_it = id_to_added_.find(id);
             if (add_it != id_to_added_.end()) {
-                if (added_special_flags_[add_it->second]) continue;
+                auto flag_it = added_special_flags_.find(add_it->second);
+                if (flag_it != added_special_flags_.end() && flag_it->second) continue;
             }
         }
 
-        auto add_it = id_to_added_.find(id);
         if (add_it != id_to_added_.end()) {
-            unicode_text += add_it->second;
+            flush_bpe();
+            output += add_it->second;
             continue;
         }
 
         auto it = id_to_token_.find(id);
         if (it != id_to_token_.end()) {
-            unicode_text += it->second;
+            bpe_buffer += it->second;
         }
     }
 
-    return unicode_to_bytes(unicode_text);
+    flush_bpe();
+    return output;
 }
 
 std::pair<std::vector<std::vector<int>>, std::vector<std::vector<int>>>

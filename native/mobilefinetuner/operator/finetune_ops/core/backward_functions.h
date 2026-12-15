@@ -334,10 +334,12 @@ private:
     TensorPtr mean_;
     TensorPtr var_;
     float eps_;
+    bool training_;
 public:
     BatchNormBackward(const TensorPtr& input, const TensorPtr& weight,
-                      const TensorPtr& mean, const TensorPtr& var, float eps)
-        : input_(input), weight_(weight), mean_(mean), var_(var), eps_(eps) {}
+                      const TensorPtr& mean, const TensorPtr& var, float eps,
+                      bool training = true)
+        : input_(input), weight_(weight), mean_(mean), var_(var), eps_(eps), training_(training) {}
     std::vector<TensorPtr> apply(const TensorPtr& grad_output) override;
 };
 
@@ -377,12 +379,25 @@ public:
     std::vector<TensorPtr> apply(const TensorPtr& grad_output) override;
 };
 
-// Backward for apply_mask: y = input + mask (mask is constant w.r.t. gradients)
+// Backward for apply_mask: zeroes gradients at masked-out positions (mask <= 0.5)
 class ApplyMaskBackward : public BackwardFunction {
 private:
     TensorPtr input_;
+    TensorPtr mask_;
 public:
-    explicit ApplyMaskBackward(const TensorPtr& input) : input_(input) {}
+    ApplyMaskBackward(const TensorPtr& input, const TensorPtr& mask)
+        : input_(input), mask_(mask) {}
+    std::vector<TensorPtr> apply(const TensorPtr& grad_output) override;
+};
+
+class ClampBackward : public BackwardFunction {
+private:
+    TensorPtr input_;
+    float min_val_;
+    float max_val_;
+public:
+    ClampBackward(const TensorPtr& input, float min_val, float max_val)
+        : input_(input), min_val_(min_val), max_val_(max_val) {}
     std::vector<TensorPtr> apply(const TensorPtr& grad_output) override;
 };
 

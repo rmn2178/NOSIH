@@ -1,4 +1,5 @@
 #include "backward_functions.h"
+#include "autograd_engine.h"
 #include "ops.h"
 #include <cmath>
 #include <cstring>
@@ -349,53 +350,81 @@ std::vector<TensorPtr> SoftmaxBackward::apply(const TensorPtr& grad_output) {
 }
 
 std::vector<TensorPtr> LinearBackward::apply(const TensorPtr& grad_output) {
-
+    autograd::GradModeGuard no_grad(false);
     std::vector<TensorPtr> grads;
 
     if (!weight_ || !input_ || !grad_output) {
         throw TensorError("LinearBackward: null tensor encountered");
     }
 
-    if (weight_->shape().size() != 2 || input_->shape().size() < 2 || grad_output->shape().size() < 2) {
+    const auto& weight_shape = weight_->shape();
+    const auto& input_shape = input_->shape();
+    const auto& go_shape = grad_output->shape();
+    if (weight_shape.size() != 2 || input_shape.size() < 2 || go_shape.size() < 2) {
         throw TensorError("LinearBackward: expected 2D weight and >=2D input/grad_output tensors");
     }
+    if (input_shape.size() != go_shape.size()) {
+        throw TensorError("LinearBackward: input and grad_output rank mismatch");
+    }
+    int64_t batch_seq = 1;
+    for (size_t i = 0; i + 1 < input_shape.size(); ++i) {
+        if (input_shape[i] != go_shape[i]) {
+            throw TensorError("LinearBackward: leading dimensions mismatch between input and grad_output");
+        }
+        batch_seq *= input_shape[i];
+    }
 
-    const auto& weight_shape = weight_->shape();
-    int64_t weight_rows = weight_shape[0];
-    int64_t weight_cols = weight_shape[1];
-    int64_t input_last_dim = input_->shape()[input_->shape().size() - 1];
-    int64_t grad_out_last_dim = grad_output->shape()[grad_output->shape().size() - 1];
+    const int64_t weight_rows = weight_shape[0];
+    const int64_t weight_cols = weight_shape[1];
+    const int64_t input_last_dim = input_shape.back();
+    const int64_t grad_out_last_dim = go_shape.back();
 
-    TensorPtr grad_input;
-
-    // Prefer weight stored as [in_dim, out_dim] (forward uses matmul(x, W))
-    if (weight_cols == grad_out_last_dim && weight_rows == input_last_dim) {
-        // Weight stored as [in_dim, out_dim]; grad_input = grad_output @ W
-        grad_input = matmul_rhs_T(grad_output, weight_);
-    } else if (weight_rows == grad_out_last_dim && weight_cols == input_last_dim) {
-        // Weight stored as [out_dim, in_dim]; grad_input = grad_output @ W
-        grad_input = matmul(grad_output, weight_);
-    } else {
+    // ops::linear always expects weight shaped [out_dim, in_dim] (matmul(input, transpose(weight, 0, 1))).
+    // Check w_is_out_in FIRST so square weight matrices (in_dim == out_dim) never get transposed.
+    const bool w_is_out_in = (weight_rows == grad_out_last_dim && weight_cols == input_last_dim);
+    const bool w_is_in_out = (weight_cols == grad_out_last_dim && weight_rows == input_last_dim);
+    if (!w_is_out_in && !w_is_in_out) {
         throw TensorError(
             "LinearBackward: unexpected weight shape [" +
             std::to_string(weight_rows) + ", " + std::to_string(weight_cols) +
             "] for grad_output last dim=" + std::to_string(grad_out_last_dim) +
             ", input last dim=" + std::to_string(input_last_dim));
     }
+
+    TensorPtr input_2d = (input_shape.size() == 2)
+                             ? input_
+                             : reshape(input_, {batch_seq, input_last_dim});
+    TensorPtr go_2d = (go_shape.size() == 2)
+                          ? grad_output
+                          : reshape(grad_output, {batch_seq, grad_out_last_dim});
+
+    TensorPtr grad_input;
+    if (w_is_out_in) {
+        // Weight stored as [out_dim, in_dim]; grad_input = grad_output @ W
+        auto gi_2d = matmul(go_2d, weight_);
+        grad_input = (input_shape.size() == 2) ? gi_2d : reshape(gi_2d, input_shape);
+    } else {
+        // Fallback when weight is stored as [in_dim, out_dim]; grad_input = grad_output @ W^T
+        auto gi_2d = matmul_rhs_T(go_2d, weight_);
+        grad_input = (input_shape.size() == 2) ? gi_2d : reshape(gi_2d, input_shape);
+    }
     grads.push_back(grad_input);
 
     TensorPtr grad_weight = nullptr;
-    if (weight_cols == grad_out_last_dim && weight_rows == input_last_dim) {
-        // Weight stored as [in_dim, out_dim]; grad_W = X^T @ grad_output
-        grad_weight = matmul(transpose(input_, -2, -1), grad_output);
-    } else if (weight_rows == grad_out_last_dim && weight_cols == input_last_dim) {
-        // Weight stored as [out_dim, in_dim]; forward equals X @ W^T, grad_W should stay [out_dim, in_dim]
-        grad_weight = matmul(transpose(grad_output, -2, -1), input_);
+    if (w_is_out_in) {
+        // Weight stored as [out_dim, in_dim]; grad_W = go_2d^T @ X_2d -> [out_dim, in_dim]
+        grad_weight = matmul(transpose(go_2d, 0, 1), input_2d);
+    } else {
+        // Fallback when weight is stored as [in_dim, out_dim]; grad_W = X_2d^T @ go_2d -> [in_dim, out_dim]
+        grad_weight = matmul(transpose(input_2d, 0, 1), go_2d);
     }
     grads.push_back(grad_weight);
 
     if (bias_) {
-        auto grad_bias = sum(grad_output, 0, false);
+        auto grad_bias = sum(go_2d, 0, false);
+        if (grad_bias->shape() != bias_->shape()) {
+            grad_bias = sum_to_shape(grad_bias, bias_->shape());
+        }
         grads.push_back(grad_bias);
     }
 
@@ -609,66 +638,83 @@ std::vector<TensorPtr> SliceBackward::apply(const TensorPtr& grad_output) {
     return {grad_input};
 }
 
+namespace {
+
+inline int64_t read_target_class_index(const TensorPtr& target, int64_t index) {
+    switch (target->dtype()) {
+        case DType::kInt32:
+            return static_cast<int64_t>(target->data<int32_t>()[index]);
+        case DType::kInt64:
+            return target->data<int64_t>()[index];
+        case DType::kFloat32:
+            return static_cast<int64_t>(target->data<float>()[index]);
+        default:
+            throw TensorError("Loss backward: unsupported target dtype (expected int32, int64, or float32)");
+    }
+}
+
+} // namespace
+
 std::vector<TensorPtr> CrossEntropyLossBackward::apply(const TensorPtr& grad_output) {
-    
     const auto& input_shape = input_->shape();
-    
+
     int64_t batch_size = input_shape[0];
     int64_t num_classes = input_shape[1];
-    
+
     auto softmax_probs = softmax(input_, -1);
     const float* softmax_data = softmax_probs->data<float>();
-    const float* target_data = target_->data<float>();
-    
+
     auto grad_input = zeros(input_shape, input_->dtype(), input_->device());
     float* grad_data = grad_input->data<float>();
-    
-    // 🔧 Support ignore_index=-100: count only valid samples
-    const int ignore_index = -100;
-    int valid_count = 0;
+
+    // Support ignore_index=-100: count only valid samples
+    const int64_t ignore_index = -100;
+    int64_t valid_count = 0;
     for (int64_t b = 0; b < batch_size; ++b) {
-        int target_class = static_cast<int>(target_data[b]);
+        int64_t target_class = read_target_class_index(target_, b);
         if (target_class != ignore_index && target_class >= 0 && target_class < num_classes) {
             valid_count++;
         }
     }
-    
+
     float scale = 1.0f;
     if (reduction_ == "mean") {
         // Divide only by the valid sample count
-        scale = (valid_count > 0) ? (1.0f / static_cast<float>(valid_count)) : 1.0f;
+        scale = (valid_count > 0) ? (1.0f / static_cast<float>(valid_count)) : 0.0f;
     }
-    
+
+    const float* go_data = (grad_output && grad_output->numel() > 0) ? grad_output->data<float>() : nullptr;
+    const int64_t go_numel = grad_output ? grad_output->numel() : 0;
+
     for (int64_t b = 0; b < batch_size; ++b) {
-        int target_class = static_cast<int>(target_data[b]);
-        
+        int64_t target_class = read_target_class_index(target_, b);
+
         // Skip ignore_index (pad token)
         if (target_class == ignore_index) {
             continue;  // Gradient stays 0
         }
-        
+
         if (target_class >= 0 && target_class < num_classes) {
+            float outer = 1.0f;
+            if (go_data != nullptr) {
+                if (reduction_ == "none" && go_numel >= batch_size) {
+                    outer = go_data[b];
+                } else {
+                    outer = go_data[0];
+                }
+            }
+            const float sample_scale = outer * scale;
             for (int64_t c = 0; c < num_classes; ++c) {
                 int64_t idx = b * num_classes + c;
                 if (c == target_class) {
-                    grad_data[idx] = (softmax_data[idx] - 1.0f) * scale;
+                    grad_data[idx] = (softmax_data[idx] - 1.0f) * sample_scale;
                 } else {
-                    grad_data[idx] = softmax_data[idx] * scale;
+                    grad_data[idx] = softmax_data[idx] * sample_scale;
                 }
             }
         }
     }
-    
-    // [Translated comment removed - see documentation]
-    float grad_scale = 1.0f;
-    if (grad_output->numel() == 1) {
-        grad_scale = grad_output->data<float>()[0];
-    }
-    
-    if (grad_scale != 1.0f) {
-        grad_input = mul(grad_input, grad_scale);
-    }
-    
+
     return {grad_input};
 }
 
@@ -904,9 +950,11 @@ std::vector<TensorPtr> BatchNormBackward::apply(const TensorPtr& grad_output) {
     for (size_t i = 2; i < ishape.size(); ++i) S *= ishape[i];
     int64_t inner = S;
 
+    const DType param_dtype = weight_ ? weight_->dtype() : input_->dtype();
+    const Device param_device = weight_ ? weight_->device() : input_->device();
     auto grad_input = zeros(ishape, input_->dtype(), input_->device());
-    auto grad_weight = zeros({C}, weight_->dtype(), weight_->device());
-    auto grad_bias = zeros({C}, weight_->dtype(), weight_->device());
+    auto grad_weight = zeros({C}, param_dtype, param_device);
+    auto grad_bias = zeros({C}, param_dtype, param_device);
 
     const float* x = input_->data<float>();
     const float* w = weight_ ? weight_->data<float>() : nullptr;
@@ -921,19 +969,8 @@ std::vector<TensorPtr> BatchNormBackward::apply(const TensorPtr& grad_output) {
 
     for (int64_t c = 0; c < C; ++c) {
         float inv_std = 1.0f / std::sqrt(var[c] + eps_);
-        float sum_dy = 0.0f;
-        float sum_dy_xhat = 0.0f;
-        for (int64_t n = 0; n < N; ++n) {
-            const float* x_ptr = x + (n * C + c) * inner;
-            const float* gy_ptr = gy + (n * C + c) * inner;
-            for (int64_t s = 0; s < inner; ++s) {
-                float xhat = (x_ptr[s] - mean[c]) * inv_std;
-                float dy = gy_ptr[s] * (w ? w[c] : 1.0f);
-                sum_dy += dy;
-                sum_dy_xhat += dy * xhat;
-            }
-        }
         gw[c] = 0.0f;
+        gb[c] = 0.0f;
         for (int64_t n = 0; n < N; ++n) {
             const float* x_ptr = x + (n * C + c) * inner;
             const float* gy_ptr = gy + (n * C + c) * inner;
@@ -943,15 +980,39 @@ std::vector<TensorPtr> BatchNormBackward::apply(const TensorPtr& grad_output) {
                 gb[c] += gy_ptr[s];
             }
         }
-        for (int64_t n = 0; n < N; ++n) {
-            const float* x_ptr = x + (n * C + c) * inner;
-            const float* gy_ptr = gy + (n * C + c) * inner;
-            float* gx_ptr = gx + (n * C + c) * inner;
-            for (int64_t s = 0; s < inner; ++s) {
-                float dy_w = gy_ptr[s] * (w ? w[c] : 1.0f);
-                float xhat = (x_ptr[s] - mean[c]) * inv_std;
-                float term = static_cast<float>(inner * N) * dy_w - sum_dy - xhat * sum_dy_xhat;
-                gx_ptr[s] = (inv_std / static_cast<float>(inner * N)) * term;
+        if (!training_) {
+            const float scale = (w ? w[c] : 1.0f) * inv_std;
+            for (int64_t n = 0; n < N; ++n) {
+                const float* gy_ptr = gy + (n * C + c) * inner;
+                float* gx_ptr = gx + (n * C + c) * inner;
+                for (int64_t s = 0; s < inner; ++s) {
+                    gx_ptr[s] = gy_ptr[s] * scale;
+                }
+            }
+        } else {
+            float sum_dy = 0.0f;
+            float sum_dy_xhat = 0.0f;
+            for (int64_t n = 0; n < N; ++n) {
+                const float* x_ptr = x + (n * C + c) * inner;
+                const float* gy_ptr = gy + (n * C + c) * inner;
+                for (int64_t s = 0; s < inner; ++s) {
+                    float xhat = (x_ptr[s] - mean[c]) * inv_std;
+                    float dy = gy_ptr[s] * (w ? w[c] : 1.0f);
+                    sum_dy += dy;
+                    sum_dy_xhat += dy * xhat;
+                }
+            }
+            const float inv_count = 1.0f / static_cast<float>(inner * N);
+            for (int64_t n = 0; n < N; ++n) {
+                const float* x_ptr = x + (n * C + c) * inner;
+                const float* gy_ptr = gy + (n * C + c) * inner;
+                float* gx_ptr = gx + (n * C + c) * inner;
+                for (int64_t s = 0; s < inner; ++s) {
+                    float dy_w = gy_ptr[s] * (w ? w[c] : 1.0f);
+                    float xhat = (x_ptr[s] - mean[c]) * inv_std;
+                    float term = static_cast<float>(inner * N) * dy_w - sum_dy - xhat * sum_dy_xhat;
+                    gx_ptr[s] = (inv_std * inv_count) * term;
+                }
             }
         }
     }
@@ -965,13 +1026,25 @@ std::vector<TensorPtr> NLLLossBackward::apply(const TensorPtr& grad_output) {
     int64_t C = ishape[1];
     auto grad_input = zeros(ishape, input_->dtype(), input_->device());
     float* gi = grad_input->data<float>();
-    const float* target = target_->data<float>();
+    const float* go_data = (grad_output && grad_output->numel() > 0) ? grad_output->data<float>() : nullptr;
+    const int64_t go_numel = grad_output ? grad_output->numel() : 0;
+
     float scale = 1.0f;
-    if (reduction_ == "mean") scale = 1.0f / static_cast<float>(N);
-    float g = grad_output->data<float>()[0];
+    if (reduction_ == "mean" && N > 0) {
+        scale = 1.0f / static_cast<float>(N);
+    }
+
     for (int64_t n = 0; n < N; ++n) {
-        int t = static_cast<int>(target[n]);
+        int64_t t = read_target_class_index(target_, n);
         if (t >= 0 && t < C) {
+            float g = 1.0f;
+            if (go_data != nullptr) {
+                if (reduction_ == "none" && go_numel >= N) {
+                    g = go_data[n];
+                } else {
+                    g = go_data[0];
+                }
+            }
             gi[n * C + t] = -g * scale;
         }
     }
@@ -997,8 +1070,81 @@ std::vector<TensorPtr> DropoutBackward::apply(const TensorPtr& grad_output) {
 }
 
 std::vector<TensorPtr> ApplyMaskBackward::apply(const TensorPtr& grad_output) {
-    // y = input + mask (mask is constant), so grad wrt input is grad_output, mask has no grad
-    return {grad_output};
+    if (!grad_output || !mask_) {
+        throw TensorError("ApplyMaskBackward: null grad_output or mask");
+    }
+    if (grad_output->dtype() != kFloat32 || mask_->dtype() != kFloat32) {
+        throw TensorError("ApplyMaskBackward: expected kFloat32 tensors");
+    }
+    auto grad_input = zeros(grad_output->shape(), grad_output->dtype(), grad_output->device());
+    const float* gy = grad_output->data<float>();
+    const float* m = mask_->data<float>();
+    float* gx = grad_input->data<float>();
+
+    if (grad_output->shape() == mask_->shape()) {
+        const int64_t n = grad_output->numel();
+        for (int64_t i = 0; i < n; ++i) {
+            gx[i] = (m[i] > 0.5f) ? gy[i] : 0.0f;
+        }
+    } else if (grad_output->ndim() == 3 && mask_->ndim() == 2) {
+        const auto& gs = grad_output->shape();
+        const auto& ms = mask_->shape();
+        if (ms[0] != gs[1] || ms[1] != gs[2]) {
+            throw TensorError("ApplyMaskBackward: 3D/2D mask shape mismatch");
+        }
+        const int64_t batch = gs[0];
+        const int64_t rows = gs[1];
+        const int64_t cols = gs[2];
+        const int64_t plane = rows * cols;
+        for (int64_t b = 0; b < batch; ++b) {
+            const float* gy_b = gy + b * plane;
+            float* gx_b = gx + b * plane;
+            for (int64_t idx = 0; idx < plane; ++idx) {
+                gx_b[idx] = (m[idx] > 0.5f) ? gy_b[idx] : 0.0f;
+            }
+        }
+    } else if (grad_output->ndim() == 4 && mask_->ndim() == 2) {
+        const auto& gs = grad_output->shape();
+        const auto& ms = mask_->shape();
+        if (ms[0] != gs[2] || ms[1] != gs[3]) {
+            throw TensorError("ApplyMaskBackward: 4D/2D mask shape mismatch");
+        }
+        const int64_t outer = gs[0] * gs[1];
+        const int64_t rows = gs[2];
+        const int64_t cols = gs[3];
+        const int64_t plane = rows * cols;
+        for (int64_t bh = 0; bh < outer; ++bh) {
+            const float* gy_bh = gy + bh * plane;
+            float* gx_bh = gx + bh * plane;
+            for (int64_t idx = 0; idx < plane; ++idx) {
+                gx_bh[idx] = (m[idx] > 0.5f) ? gy_bh[idx] : 0.0f;
+            }
+        }
+    } else {
+        throw TensorError("ApplyMaskBackward: unsupported shape combination");
+    }
+    return {grad_input};
+}
+
+std::vector<TensorPtr> ClampBackward::apply(const TensorPtr& grad_output) {
+    if (!input_ || !grad_output) {
+        throw TensorError("ClampBackward: null tensor");
+    }
+    if (input_->dtype() != kFloat32 || grad_output->dtype() != kFloat32) {
+        throw TensorError("ClampBackward: expected kFloat32 tensors");
+    }
+    if (input_->shape() != grad_output->shape()) {
+        throw TensorError("ClampBackward: input and grad_output shape mismatch");
+    }
+    auto grad_input = zeros(input_->shape(), input_->dtype(), input_->device());
+    const float* x = input_->data<float>();
+    const float* gy = grad_output->data<float>();
+    float* gx = grad_input->data<float>();
+    const int64_t n = input_->numel();
+    for (int64_t i = 0; i < n; ++i) {
+        gx[i] = (x[i] >= min_val_ && x[i] <= max_val_) ? gy[i] : 0.0f;
+    }
+    return {grad_input};
 }
 
 std::vector<TensorPtr> MatmulRhsTBackward::apply(const TensorPtr& grad_output) {
@@ -1043,6 +1189,7 @@ std::vector<TensorPtr> MatmulRhsTBackward::apply(const TensorPtr& grad_output) {
 }
 
 std::vector<TensorPtr> LoRALinearBackward::apply(const TensorPtr& grad_output) {
+    autograd::GradModeGuard no_grad(false);
     std::vector<TensorPtr> grads;
     
     // Gradient w.r.t. input (from both main and LoRA branches)
@@ -1062,7 +1209,7 @@ std::vector<TensorPtr> LoRALinearBackward::apply(const TensorPtr& grad_output) {
         auto w0 = weight_->shape()[0];
         auto w1 = weight_->shape()[1];
 
-        if (w0 != in_dim && w1 != out_dim && !(w0 == out_dim && w1 == in_dim)) {
+        if ((w0 != in_dim || w1 != out_dim) && (w0 != out_dim || w1 != in_dim)) {
             throw TensorError("LoRA backward: unexpected weight shape [" + std::to_string(w0) + ", " + std::to_string(w1) + "]");
         }
 
@@ -1249,7 +1396,17 @@ std::vector<TensorPtr> LoRALinearBackward::apply(const TensorPtr& grad_output) {
     
     // Gradient w.r.t. bias (if exists)
     if (bias_ && bias_->requires_grad()) {
-        auto grad_bias = sum(grad_output, 0, false);
+        const auto& go_shape = grad_output->shape();
+        const int64_t out_dim = go_shape.back();
+        int64_t batch_seq = 1;
+        for (size_t i = 0; i + 1 < go_shape.size(); ++i) {
+            batch_seq *= go_shape[i];
+        }
+        auto go_2d = (go_shape.size() == 2) ? grad_output : reshape(grad_output, {batch_seq, out_dim});
+        auto grad_bias = sum(go_2d, 0, false);
+        if (grad_bias->shape() != bias_->shape()) {
+            grad_bias = sum_to_shape(grad_bias, bias_->shape());
+        }
         grads.push_back(grad_bias);
     } else {
         grads.push_back(nullptr);

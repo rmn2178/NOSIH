@@ -5,8 +5,10 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.media.AudioManager
 import android.os.Build
@@ -160,6 +162,29 @@ class ConfirmationNotifier(private val context: Context) {
         notificationManager.createNotificationChannel(channel)
     }
 
+    private fun canUseFullScreenIntent(): Boolean {
+        val pm = context.applicationContext.packageManager
+        val pkgName = context.applicationContext.packageName
+        val declared = runCatching {
+            val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getPackageInfo(
+                    pkgName,
+                    PackageManager.PackageInfoFlags.of(PackageManager.GET_PERMISSIONS.toLong()),
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getPackageInfo(pkgName, PackageManager.GET_PERMISSIONS)
+            }
+            info.requestedPermissions?.contains("android.permission.USE_FULL_SCREEN_INTENT") == true
+        }.getOrDefault(false)
+        if (!declared) return false
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            runCatching { notificationManager.canUseFullScreenIntent() }.getOrDefault(false)
+        } else {
+            true
+        }
+    }
+
     fun showInteractionAlert(interaction: PendingInteraction) {
         ensureChannel()
         val openIntent = NosihTakeoverActivity.createIntent(context, interaction.requestId)
@@ -176,7 +201,9 @@ class ConfirmationNotifier(private val context: Context) {
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setAutoCancel(true)
             .setContentIntent(openPending)
-            .setFullScreenIntent(openPending, true)
+        if (canUseFullScreenIntent()) {
+            builder.setFullScreenIntent(openPending, true)
+        }
 
         when (interaction) {
             is PendingInteraction.PendingApproval -> {
@@ -352,11 +379,11 @@ class NosihTaskService : Service() {
             }
             ACTION_APPROVE_ONCE -> {
                 takeoverController?.submitApproval(requestId, ConfirmChoice.Once)
-                confirmationNotifier.cancelInteractionAlert()
+                syncInteractionAlert(confirmationNotifier, takeoverController)
             }
             ACTION_DENY_ACTION -> {
                 takeoverController?.submitApproval(requestId, ConfirmChoice.Deny)
-                confirmationNotifier.cancelInteractionAlert()
+                syncInteractionAlert(confirmationNotifier, takeoverController)
             }
             ACTION_OPEN_TAKEOVER -> {
                 // Notification actions should launch NosihTakeoverActivity directly via PendingIntent.getActivity
@@ -374,10 +401,11 @@ class NosihTaskService : Service() {
             promoteToForeground(buildTaskNotification(currentActive))
         } else if (action == ACTION_START_FOREGROUND) {
             // Launched via startForegroundService(): satisfy Android's 5s startForeground() contract
-            // immediately, even if the task finished right before onStartCommand() ran.
+            // immediately, then release the foreground notification cleanly if no active task remains.
             if (!foregroundStarted) {
                 promoteToForeground(buildTaskNotification(null))
             }
+            stopForegroundAndIdle()
         } else {
             // Satisfy startForeground() if invoked via PendingIntent.getForegroundService(), then stop cleanly.
             if (!foregroundStarted && (action == ACTION_CONTINUE_TASK || action == ACTION_RESUME_TASK)) {
@@ -473,11 +501,11 @@ class NosihTaskService : Service() {
                             confirmationNotifier.showInteractionAlert(event.interaction)
                         }
                         is TakeoverEvent.ApprovalResolved -> {
-                            confirmationNotifier.cancelInteractionAlert()
+                            syncInteractionAlert(confirmationNotifier, takeover)
                         }
                         is TakeoverEvent.TakeoverResolved -> {
                             pocketGuard?.onTakeoverEnded()
-                            confirmationNotifier.cancelInteractionAlert()
+                            syncInteractionAlert(confirmationNotifier, takeover)
                         }
                     }
                 }
@@ -578,7 +606,8 @@ class NosihTaskService : Service() {
                 NosihTaskPhase.WAITING_TAKEOVER,
                 NosihTaskPhase.WAITING_APPROVAL,
                 -> {
-                    val reqId = takeoverController?.pendingInteraction?.value?.requestId
+                    val reqId = takeoverController?.findPendingForTask(state.taskId)?.requestId
+                        ?: takeoverController?.pendingInteraction?.value?.requestId
                     val openTakeoverPending = PendingIntent.getActivity(
                         this,
                         313,
@@ -687,18 +716,88 @@ class NosihTaskService : Service() {
             requestId: String? = null,
             requestCode: Int,
         ): PendingIntent {
-            val intent = Intent(context, NosihTaskService::class.java).apply {
+            val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            // Resume/Continue actions may be tapped from a notification after the service has stopped
+            // in the background; use getForegroundService() to comply with Android 12–17 limits.
+            if (action == ACTION_CONTINUE_TASK || action == ACTION_RESUME_TASK) {
+                val serviceIntent = Intent(context, NosihTaskService::class.java).apply {
+                    this.action = action
+                    if (!taskId.isNullOrBlank()) putExtra(EXTRA_TASK_ID, taskId)
+                    if (!requestId.isNullOrBlank()) putExtra(EXTRA_REQUEST_ID, requestId)
+                }
+                return PendingIntent.getForegroundService(context, requestCode, serviceIntent, flags)
+            }
+            // STOP, PAUSE, APPROVE, and DENY actions dispatch through an internal non-exported
+            // BroadcastReceiver instead of PendingIntent.getService() to comply with Android 12+ limits.
+            val broadcastIntent = Intent(context, NosihTaskActionReceiver::class.java).apply {
                 this.action = action
                 if (!taskId.isNullOrBlank()) putExtra(EXTRA_TASK_ID, taskId)
                 if (!requestId.isNullOrBlank()) putExtra(EXTRA_REQUEST_ID, requestId)
             }
-            val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            // Resume/Continue actions may be tapped from a notification after the service has stopped
-            // in the background; use getForegroundService() to comply with Android 12–17 limits.
-            return if (action == ACTION_CONTINUE_TASK || action == ACTION_RESUME_TASK) {
-                PendingIntent.getForegroundService(context, requestCode, intent, flags)
+            return PendingIntent.getBroadcast(context, requestCode, broadcastIntent, flags)
+        }
+
+        private fun syncInteractionAlert(
+            notifier: ConfirmationNotifier,
+            controller: HumanTakeoverController?,
+        ) {
+            val next = controller?.pendingInteraction?.value
+            if (next != null) {
+                notifier.showInteractionAlert(next)
             } else {
-                PendingIntent.getService(context, requestCode, intent, flags)
+                notifier.cancelInteractionAlert()
+            }
+        }
+
+        internal fun handleBroadcastAction(context: Context, intent: Intent?) {
+            val app = context.applicationContext ?: context
+            if (coordinator == null) {
+                runCatching {
+                    AppGraph.init(app)
+                    NosihRuntime.init(app)
+                }
+            }
+            val action = intent?.action ?: return
+            val taskId = intent.getStringExtra(EXTRA_TASK_ID)
+            val requestId = intent.getStringExtra(EXTRA_REQUEST_ID)
+            when (action) {
+                ACTION_STOP_TASK -> coordinator?.stopTask(taskId, "Stopped from notification")
+                ACTION_PAUSE_TASK -> coordinator?.pauseTask(taskId, "Paused from notification")
+                ACTION_APPROVE_ONCE -> {
+                    takeoverController?.submitApproval(requestId, ConfirmChoice.Once)
+                    syncInteractionAlert(ConfirmationNotifier(app), takeoverController)
+                }
+                ACTION_DENY_ACTION -> {
+                    takeoverController?.submitApproval(requestId, ConfirmChoice.Deny)
+                    syncInteractionAlert(ConfirmationNotifier(app), takeoverController)
+                }
+                ACTION_RESUME_TASK,
+                ACTION_CONTINUE_TASK,
+                -> {
+                    if (taskId != null) {
+                        coordinator?.resumeTask(taskId)
+                    } else {
+                        coordinator?.resumeAll()
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Non-exported BroadcastReceiver handling notification action buttons (STOP, PAUSE, APPROVE, DENY)
+ * without triggering background Service start restrictions on Android 12+.
+ */
+class NosihTaskActionReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent?) {
+        val pending = goAsync()
+        val appContext = context.applicationContext ?: context
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            try {
+                NosihTaskService.handleBroadcastAction(appContext, intent)
+            } finally {
+                pending.finish()
             }
         }
     }

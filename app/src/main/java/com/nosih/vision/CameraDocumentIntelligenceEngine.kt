@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.lang.reflect.Proxy
 import java.time.DayOfWeek
@@ -221,7 +222,8 @@ class MlKitReflectiveOcrBackend : OnDeviceOcrBackend {
         }
     }
 
-    private suspend fun awaitGmsTaskText(task: Any): String? = suspendCancellableCoroutine { cont ->
+    private suspend fun awaitGmsTaskText(task: Any): String? = withTimeoutOrNull(GMS_OCR_TIMEOUT_MS) {
+        suspendCancellableCoroutine { cont ->
         try {
             val loader = task.javaClass.classLoader ?: javaClass.classLoader
             val successCls = Class.forName("com.google.android.gms.tasks.OnSuccessListener", false, loader)
@@ -230,19 +232,29 @@ class MlKitReflectiveOcrBackend : OnDeviceOcrBackend {
                 Class.forName("com.google.android.gms.tasks.OnCanceledListener", false, loader)
             }.getOrNull()
 
-            val successProxy = Proxy.newProxyInstance(loader, arrayOf(successCls)) { _, method, args ->
-                if (method.name == "onSuccess") {
-                    val textObj = args?.firstOrNull()
-                    val fullText = runCatching {
-                        textObj?.javaClass?.getMethod("getText")?.invoke(textObj) as? String
-                    }.getOrNull().orEmpty()
-                    if (cont.isActive) cont.resume(fullText)
+            val successProxy = Proxy.newProxyInstance(loader, arrayOf(successCls)) { proxy, method, args ->
+                when (method.name) {
+                    "equals" -> return@newProxyInstance proxy === args?.firstOrNull()
+                    "hashCode" -> return@newProxyInstance System.identityHashCode(proxy)
+                    "toString" -> return@newProxyInstance "MlKitOnSuccessProxy@${Integer.toHexString(System.identityHashCode(proxy))}"
+                    "onSuccess" -> {
+                        val textObj = args?.firstOrNull()
+                        val fullText = runCatching {
+                            textObj?.javaClass?.getMethod("getText")?.invoke(textObj) as? String
+                        }.getOrNull().orEmpty()
+                        if (cont.isActive) cont.resume(fullText)
+                    }
                 }
                 null
             }
-            val failureProxy = Proxy.newProxyInstance(loader, arrayOf(failureCls)) { _, method, _ ->
-                if (method.name == "onFailure") {
-                    if (cont.isActive) cont.resume(null)
+            val failureProxy = Proxy.newProxyInstance(loader, arrayOf(failureCls)) { proxy, method, args ->
+                when (method.name) {
+                    "equals" -> return@newProxyInstance proxy === args?.firstOrNull()
+                    "hashCode" -> return@newProxyInstance System.identityHashCode(proxy)
+                    "toString" -> return@newProxyInstance "MlKitOnFailureProxy@${Integer.toHexString(System.identityHashCode(proxy))}"
+                    "onFailure" -> {
+                        if (cont.isActive) cont.resume(null)
+                    }
                 }
                 null
             }
@@ -250,9 +262,14 @@ class MlKitReflectiveOcrBackend : OnDeviceOcrBackend {
             task.javaClass.getMethod("addOnSuccessListener", successCls).invoke(task, successProxy)
             task.javaClass.getMethod("addOnFailureListener", failureCls).invoke(task, failureProxy)
             if (canceledCls != null) {
-                val canceledProxy = Proxy.newProxyInstance(loader, arrayOf(canceledCls)) { _, method, _ ->
-                    if (method.name == "onCanceled") {
-                        if (cont.isActive) cont.resume(null)
+                val canceledProxy = Proxy.newProxyInstance(loader, arrayOf(canceledCls)) { proxy, method, args ->
+                    when (method.name) {
+                        "equals" -> return@newProxyInstance proxy === args?.firstOrNull()
+                        "hashCode" -> return@newProxyInstance System.identityHashCode(proxy)
+                        "toString" -> return@newProxyInstance "MlKitOnCanceledProxy@${Integer.toHexString(System.identityHashCode(proxy))}"
+                        "onCanceled" -> {
+                            if (cont.isActive) cont.resume(null)
+                        }
                     }
                     null
                 }
@@ -265,10 +282,12 @@ class MlKitReflectiveOcrBackend : OnDeviceOcrBackend {
         } catch (_: Throwable) {
             if (cont.isActive) cont.resume(null)
         }
+        }
     }
 
     companion object {
         const val ENGINE_NAME = "MLKit-OnDevice-OCR"
+        private const val GMS_OCR_TIMEOUT_MS = 15_000L
     }
 }
 

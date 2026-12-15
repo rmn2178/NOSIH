@@ -57,33 +57,64 @@ struct DTypeUtils {
     }
 
     static bool is_integer(DType dtype) {
-        return dtype == DType::kInt32 || dtype == DType::kInt64 || dtype == DType::kInt8;
+        return dtype == DType::kInt32 || dtype == DType::kInt64 ||
+               dtype == DType::kInt8 || dtype == DType::kUInt8;
     }
 };
 
 inline uint16_t float32_to_fp16_bits(float value) {
     uint32_t bits;
     std::memcpy(&bits, &value, sizeof(bits));
-    uint32_t sign = (bits >> 16) & 0x8000u;
-    int32_t exponent = static_cast<int32_t>((bits >> 23) & 0xFF) - 127 + 15;
+    const uint32_t sign = (bits >> 16) & 0x8000u;
+    const uint32_t raw_exp = (bits >> 23) & 0xFFu;
     uint32_t mantissa = bits & 0x7FFFFFu;
 
+    if (raw_exp == 0xFFu) {
+        if (mantissa == 0) {
+            return static_cast<uint16_t>(sign | 0x7C00u);
+        }
+        return static_cast<uint16_t>(sign | 0x7E00u | (mantissa >> 13));
+    }
+
+    const int32_t exponent = static_cast<int32_t>(raw_exp) - 127 + 15;
+
+    // IEEE-754 round-to-nearest-even for subnormals and underflow
     if (exponent <= 0) {
         if (exponent < -10) {
             return static_cast<uint16_t>(sign);
         }
-        mantissa |= 0x800000u;
-        uint32_t shifted = mantissa >> (1 - exponent + 13);
+        const uint32_t sig = mantissa | 0x800000u;
+        const uint32_t shift = static_cast<uint32_t>(14 - exponent);
+        uint32_t shifted = sig >> shift;
+        const uint32_t rem = sig & ((1u << shift) - 1u);
+        const uint32_t half = 1u << (shift - 1u);
+        if (rem > half || (rem == half && (shifted & 1u))) {
+            ++shifted;
+        }
         return static_cast<uint16_t>(sign | shifted);
     }
 
     if (exponent >= 31) {
-        uint16_t inf_nan = (mantissa == 0) ? 0x7C00u : static_cast<uint16_t>(0x7C00u | (mantissa >> 13));
-        return static_cast<uint16_t>(sign | inf_nan);
+        return static_cast<uint16_t>(sign | 0x7C00u);
     }
 
-    return static_cast<uint16_t>(
-        sign | (static_cast<uint32_t>(exponent) << 10) | (mantissa >> 13));
+    // IEEE-754 round-to-nearest-even for normal values
+    uint32_t fp16_mant = mantissa >> 13;
+    const uint32_t rem = mantissa & 0x1FFFu;
+    constexpr uint32_t half = 0x1000u;
+    uint32_t fp16_exp = static_cast<uint32_t>(exponent);
+    if (rem > half || (rem == half && (fp16_mant & 1u))) {
+        ++fp16_mant;
+        if (fp16_mant == 0x400u) {
+            fp16_mant = 0;
+            ++fp16_exp;
+            if (fp16_exp >= 31u) {
+                return static_cast<uint16_t>(sign | 0x7C00u);
+            }
+        }
+    }
+
+    return static_cast<uint16_t>(sign | (fp16_exp << 10) | fp16_mant);
 }
 
 inline float fp16_bits_to_float32(uint16_t value) {

@@ -5,7 +5,7 @@
 # C++17 operator library (38 FINETUNE_SOURCES + nosih_finetuner_jni.cpp).
 #
 # Target Hardware & SIMD Policy:
-# - Default Android arm64-v8a builds target portable -march=armv8.2-a+dotprod+fp16
+# - Default Android arm64-v8a builds target baseline portable -march=armv8-a
 #   so a single AAR runs safely across minSdk 29+ ARM64 devices while runtime
 #   getauxval(AT_HWCAP/AT_HWCAP2) probing detects DOTPROD/FP16/I8MM/BF16/SVE/SVE2.
 # - Dedicated iQOO 16 (SM8975 Snapdragon 8 Elite Extreme Gen 6, Oryon 2+3+3 @
@@ -58,7 +58,7 @@ target_compile_options(nosih_finetuner_jni
 
 # Aggressive, IEEE-754-safe Release/Android ARM64 SIMD tuning; portable flags on x86_64 host.
 if(ANDROID_ABI STREQUAL "arm64-v8a" OR CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64|ARM64)")
-    set(NOSIH_ARM64_MARCH_FLAG "-march=armv8.2-a+dotprod+fp16")
+    set(NOSIH_ARM64_MARCH_FLAG "-march=armv8-a")
     if(NOSIH_ENABLE_ARMV9_ORYON)
         check_cxx_compiler_flag("-march=armv9-a+i8mm+bf16+fp16+dotprod+sve2" NOSIH_HAS_ARMV9_ORYON_FLAG)
         check_cxx_compiler_flag("-march=armv8.6-a+i8mm+bf16+fp16+dotprod" NOSIH_HAS_ARMV86_I8MM_FLAG)

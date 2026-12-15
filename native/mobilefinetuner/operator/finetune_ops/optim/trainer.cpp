@@ -33,7 +33,7 @@ LoRATrainer::LoRATrainer(GPT2Model& model,
     adam_cfg.beta1 = config_.adam_beta1;
     adam_cfg.beta2 = config_.adam_beta2;
     adam_cfg.epsilon = config_.adam_eps;
-    adam_cfg.weight_decay = 0.0f;  // LoRA params usually skip weight decay
+    adam_cfg.weight_decay = config_.weight_decay;
     adam_cfg.clip_grad_norm = config_.max_grad_norm;
     
     optimizer_ = std::make_unique<Adam>(adam_cfg);
@@ -49,11 +49,12 @@ LoRATrainer::LoRATrainer(GPT2Model& model,
 float LoRATrainer::get_lr(int step) {
     const int64_t micro_bs = std::max<int64_t>(1, config_.micro_batch_size);
     const int64_t grad_accum = std::max<int64_t>(1, config_.gradient_accumulation_steps);
-    int64_t micro_batches_per_epoch =
+    const int64_t micro_batches_per_epoch =
         (train_data_.num_sequences() + micro_bs - 1) / micro_bs;
+    const int64_t steps_per_epoch =
+        (micro_batches_per_epoch + grad_accum - 1) / grad_accum;
     int64_t total_steps =
-        (micro_batches_per_epoch * std::max<int64_t>(1, config_.num_epochs) + grad_accum - 1) /
-        grad_accum;
+        std::max<int64_t>(1, config_.num_epochs) * steps_per_epoch;
     total_steps = std::max<int64_t>(1, total_steps);
     int warmup_steps = static_cast<int>(total_steps * config_.warmup_ratio);
     
@@ -108,7 +109,10 @@ void LoRATrainer::clip_gradients() {
     if (!std::isfinite(total_norm)) {
         throw std::runtime_error("LoRATrainer::clip_gradients encountered non-finite gradient norm");
     }
-    
+    if (config_.max_grad_norm <= 0.0f) {
+        return;
+    }
+
     // Scale all gradients if above threshold
     if (total_norm > config_.max_grad_norm) {
         const float scale = config_.max_grad_norm / (total_norm + 1e-6f);
@@ -124,50 +128,86 @@ void LoRATrainer::clip_gradients() {
 }
 
 float LoRATrainer::train_step(const Batch& batch) {
-    // 1. Forward
-    auto logits = model_.forward(batch.input_ids, batch.attention_mask);
-    
-    // 2. Loss
-    auto loss = lm_cross_entropy(logits, batch.labels, -100, "mean");
-    float loss_val = loss->data<float>()[0];
-    
-    const int accum_steps = std::max(1, config_.gradient_accumulation_steps);
-    // 3. Backward
-    auto scaled_loss = mul(loss, 1.0f / static_cast<float>(accum_steps));
-    scaled_loss->backward();
-    accum_counter_++;
-    accum_loss_ += loss_val;
+    auto reset_stale_state = [&]() {
+        accum_counter_ = 0;
+        accum_loss_ = 0.0f;
+        autograd::Engine::instance().clear_graph();
+        auto params = lora_.get_trainable_params();
+        for (const auto& param : params) {
+            if (param) {
+                param->zero_grad();
+            }
+        }
+        MemoryManager::instance().force_cleanup();
+    };
 
-    if (accum_counter_ < accum_steps) {
-        return -1.0f;
-    }
+    try {
+        // 1. Forward
+        auto logits = model_.forward(batch.input_ids, batch.attention_mask);
 
-    // 4. Clip gradients
-    clip_gradients();
-    
-    // 5. Optimizer step
-    auto lora_params = lora_.get_trainable_params();
-    std::vector<TensorPtr> grads;
-    for (const auto& param : lora_params) {
-        grads.push_back(param->grad());
+        // 2. Loss
+        auto loss = lm_cross_entropy(logits, batch.labels, -100, "mean");
+        float loss_val = loss->data<float>()[0];
+        if (!std::isfinite(loss_val)) {
+            std::cerr << "[Trainer] Warning: non-finite loss (" << loss_val
+                      << "); skipping corrupt micro-batch" << std::endl;
+            autograd::Engine::instance().clear_graph();
+            if (accum_counter_ == 0) {
+                auto params = lora_.get_trainable_params();
+                for (const auto& param : params) {
+                    if (param) {
+                        param->zero_grad();
+                    }
+                }
+            }
+            MemoryManager::instance().force_cleanup();
+            return -1.0f;
+        }
+
+        const int accum_steps = std::max(1, config_.gradient_accumulation_steps);
+        // 3. Backward
+        auto scaled_loss = mul(loss, 1.0f / static_cast<float>(accum_steps));
+        scaled_loss->backward();
+        accum_counter_++;
+        accum_loss_ += loss_val;
+
+        if (accum_counter_ < accum_steps) {
+            return -1.0f;
+        }
+
+        // 4. Clip gradients
+        clip_gradients();
+
+        // 5. Optimizer step
+        auto lora_params = lora_.get_trainable_params();
+        std::vector<TensorPtr> grads;
+        grads.reserve(lora_params.size());
+        for (const auto& param : lora_params) {
+            grads.push_back(param ? param->grad() : nullptr);
+        }
+        optimizer_->set_learning_rate(get_lr(global_step_ + 1));
+        optimizer_->step(lora_params, grads);
+
+        // 6. Zero grad
+        for (const auto& param : lora_params) {
+            if (param) {
+                param->zero_grad();
+            }
+        }
+
+        global_step_++;
+        accum_counter_ = 0;
+        float avg_loss = accum_loss_ / static_cast<float>(accum_steps);
+        accum_loss_ = 0.0f;
+
+        // 7. Force memory cleanup each step to avoid long-term RSS growth
+        MemoryManager::instance().force_cleanup();
+
+        return avg_loss;
+    } catch (...) {
+        reset_stale_state();
+        throw;
     }
-    optimizer_->set_learning_rate(get_lr(global_step_ + 1));
-    optimizer_->step(lora_params, grads);
-    
-    // 6. Zero grad
-    for (const auto& param : lora_params) {
-        param->zero_grad();
-    }
-    
-    global_step_++;
-    accum_counter_ = 0;
-    float avg_loss = accum_loss_ / static_cast<float>(accum_steps);
-    accum_loss_ = 0.0f;
-    
-    // 7. Force memory cleanup each step to avoid long-term RSS growth
-    MemoryManager::instance().force_cleanup();
-    
-    return avg_loss;
 }
 
 float LoRATrainer::evaluate() {
@@ -246,10 +286,56 @@ void LoRATrainer::train() {
             
             // Evaluation
             if (config_.eval_steps > 0 && global_step_ % config_.eval_steps == 0) {
-                evaluate();  // Run evaluation
-                train_data_.reset_cursor();  // Reset training data iterator
+                evaluate();  // Run evaluation without resetting training cursor
             }
             
+        }
+
+        // Flush any trailing partial gradient accumulation at epoch end.
+        if (accum_counter_ > 0) {
+            const int accum_steps = std::max(1, config_.gradient_accumulation_steps);
+            const float rescale = static_cast<float>(accum_steps) / static_cast<float>(accum_counter_);
+            auto lora_params = lora_.get_trainable_params();
+            try {
+                for (const auto& param : lora_params) {
+                    if (!param || !param->grad()) continue;
+                    float* grad_data = param->grad()->data<float>();
+                    const int64_t n = param->grad()->numel();
+                    for (int64_t i = 0; i < n; ++i) {
+                        grad_data[i] *= rescale;
+                    }
+                }
+                clip_gradients();
+                std::vector<TensorPtr> grads;
+                grads.reserve(lora_params.size());
+                for (const auto& param : lora_params) {
+                    grads.push_back(param ? param->grad() : nullptr);
+                }
+                optimizer_->set_learning_rate(get_lr(global_step_ + 1));
+                optimizer_->step(lora_params, grads);
+                for (const auto& param : lora_params) {
+                    if (param) {
+                        param->zero_grad();
+                    }
+                }
+                global_step_++;
+                const float avg_loss = accum_loss_ / static_cast<float>(accum_counter_);
+                epoch_loss += avg_loss;
+                num_batches++;
+                accum_counter_ = 0;
+                accum_loss_ = 0.0f;
+            } catch (...) {
+                accum_counter_ = 0;
+                accum_loss_ = 0.0f;
+                autograd::Engine::instance().clear_graph();
+                for (const auto& param : lora_params) {
+                    if (param) {
+                        param->zero_grad();
+                    }
+                }
+                MemoryManager::instance().force_cleanup();
+                throw;
+            }
         }
         
         float mean_loss = (num_batches > 0) ? (epoch_loss / num_batches) : 0.0f;

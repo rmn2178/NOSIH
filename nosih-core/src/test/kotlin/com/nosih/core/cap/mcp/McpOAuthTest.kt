@@ -116,9 +116,10 @@ class McpOAuthTest {
                     .setResponseCode(400),
             )
             val oauth = McpOAuth(OkHttpClient())
-            val meta = McpOAuthServer("$base/authorize".toUrl(), "$base/token".toUrl(), null, null)
+            val resource = serverUrl(server)
+            val meta = McpOAuthServer("$base/authorize".toUrl(), "$base/token".toUrl(), null, resource)
             val error = runCatching {
-                oauth.exchange(meta, McpOAuthRegistration("cid", null), "bad", oauth.newAttempt("http://127.0.0.1:1/cb"), null)
+                oauth.exchange(meta, McpOAuthRegistration("cid", null), "bad", oauth.newAttempt("http://127.0.0.1:1/cb"), resource)
             }.exceptionOrNull()
             assertTrue(error is McpOAuthException)
             assertTrue(error!!.message!!.contains("invalid_grant"))

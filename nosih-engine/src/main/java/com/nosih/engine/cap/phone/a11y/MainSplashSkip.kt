@@ -59,21 +59,8 @@ internal class MainSplashSkip(private val service: ScreenAccessibility, private 
         override fun changes() = service.eventsFor(Display.DEFAULT_DISPLAY).filter { it.eventType and AndroidScreen.IGNORED_EVENTS == 0 }.map { }
     }
 
-    init {
-        scope.launch {
-            for (u in changed) {
-                val top = ScreenReader.topPackage(service.windowsOn(Display.DEFAULT_DISPLAY)) ?: continue
-                if (top == last) continue
-                last = top
-                watch?.cancel()
-                if (top in ignored || !allowed(top)) continue
-                watch = SplashAdSkipper.watch(scope, port, top, WATCH_MS) { Log.i(TAG, "skipped splash ad in $top: ${it.label}") }
-            }
-        }
-    }
-
-    /** 主屏上窗口换了(打开了新页面、换了 App);只是个信号,在后台读窗口。 */
-    fun onWindowState() { changed.trySend(Unit) }
+    /** Auto-skipping third-party splash ads is disabled in NOSIH for Play Protect policy compliance. */
+    fun onWindowState() = Unit
 
     fun close() = scope.cancel()
 

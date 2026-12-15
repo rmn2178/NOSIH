@@ -65,6 +65,7 @@ import com.nosih.phone.NosihNotificationListener
 import com.nosih.ui.chat.copyToClipboard
 import com.nosih.ui.theme.ButtonKind
 import com.nosih.ui.theme.PuButton
+import com.nosih.ui.theme.nosihMetallicBorderBrush
 import com.nosih.ui.theme.pu
 
 /**
@@ -232,9 +233,9 @@ private fun start(context: Context, intent: Intent) {
     if (!tryStart(context, intent)) Toast.makeText(context, tr("No app can open this", "열 수 있는 앱이 없어요"), Toast.LENGTH_SHORT).show()
 }
 
-internal val CardShape = RoundedCornerShape(18.dp)
+internal val CardShape = RoundedCornerShape(20.dp)
 
-/** The boards' result card surface: white, 1dp line, 18dp corners. */
+/** Obsidian Neural result card surface: 20dp rounded-squircle with 1dp metallic gradient border. */
 @Composable
 internal fun CardBox(
     modifier: Modifier = Modifier,
@@ -247,7 +248,7 @@ internal fun CardBox(
             .fillMaxWidth()
             .clip(CardShape)
             .background(pu.surface)
-            .border(1.dp, pu.line, CardShape)
+            .border(1.dp, nosihMetallicBorderBrush(accentRim = false), CardShape)
             .then(if (label != null) Modifier.semantics { contentDescription = label } else Modifier)
             .padding(padding),
         content = content,

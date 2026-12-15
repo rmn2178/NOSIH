@@ -125,35 +125,11 @@ class HttpMcpEndpoint private constructor(
         current.forEach { (k, v) -> if (!k.equals("Content-Type", true) && !k.equals("Accept", true)) builder.header(k, v) }
         val request = builder.post(body.toRequestBody(JSON_MEDIA)).build()
         return client.newCall(request).awaitBody(timeoutSec) { response ->
-            RawResponse(response.code, response.header("Mcp-Session-Id"), response.body?.string().orEmpty())
+            RawResponse(response.code, response.header("Mcp-Session-Id"), readCappedBody(response))
         }
     }
 
-    private fun sseMessages(body: String): List<JsonObject> {
-        val out = mutableListOf<JsonObject>()
-        val data = StringBuilder()
-        fun flush() {
-            if (data.isNotEmpty()) {
-                runCatching { json.parseToJsonElement(data.toString()) as? JsonObject }.getOrNull()?.let(out::add)
-                data.clear()
-            }
-        }
-        for (line in body.lineSequence()) {
-            when {
-                line.isBlank() -> flush()
-                line.startsWith("data:") -> data.append(line.removePrefix("data:").trimStart())
-            }
-        }
-        flush()
-        return out
-    }
-
-    private fun parseMessages(body: String): List<JsonObject> {
-        if (body.trimStart().startsWith("{")) {
-            return listOfNotNull(runCatching { json.parseToJsonElement(body) as? JsonObject }.getOrNull())
-        }
-        return sseMessages(body)
-    }
+    private fun parseMessages(body: String): List<JsonObject> = Companion.parseMessages(body)
 
     // 带 method 的是服务端发来的请求,它的 id 和我们的请求编号各自独立;既没有 result 也没有 error 的也不是回复
     private fun JsonObject.matchesId(id: Long): Boolean =
@@ -162,6 +138,8 @@ class HttpMcpEndpoint private constructor(
 
     companion object {
         const val PROTOCOL_VERSION = "2025-03-26"
+        const val MAX_RESPONSE_BYTES = 4L shl 20
+        const val MAX_SSE_EVENT_BYTES = 4 * 1024 * 1024
         private const val MAX_TOOL_PAGES = 20
         private val json = Json { ignoreUnknownKeys = true }
 
@@ -372,7 +350,7 @@ class HttpMcpEndpoint private constructor(
             return prompts
         }
 
-        private fun parseMessages(body: String): List<JsonObject> {
+        internal fun parseMessages(body: String): List<JsonObject> {
             if (body.trimStart().startsWith("{")) {
                 return listOfNotNull(runCatching { json.parseToJsonElement(body) as? JsonObject }.getOrNull())
             }
@@ -385,13 +363,34 @@ class HttpMcpEndpoint private constructor(
                 }
             }
             for (line in body.lineSequence()) {
+                if (line.length > MAX_SSE_EVENT_BYTES) {
+                    throw McpClientException("MCP SSE line exceeds $MAX_SSE_EVENT_BYTES bytes")
+                }
                 when {
                     line.isBlank() -> flush()
-                    line.startsWith("data:") -> data.append(line.removePrefix("data:").trimStart())
+                    line.startsWith("data:") -> {
+                        val chunk = line.removePrefix("data:").trimStart()
+                        val extra = chunk.length + if (data.isNotEmpty()) 1 else 0
+                        if (data.length + extra > MAX_SSE_EVENT_BYTES) {
+                            throw McpClientException("MCP SSE event exceeds $MAX_SSE_EVENT_BYTES bytes")
+                        }
+                        if (data.isNotEmpty()) data.append('\n')
+                        data.append(chunk)
+                    }
                 }
             }
             flush()
             return out
+        }
+
+        private fun readCappedBody(response: Response): String {
+            val body = response.body ?: return ""
+            val source = body.source()
+            if (source.request(MAX_RESPONSE_BYTES + 1)) {
+                throw McpClientException("MCP response exceeds $MAX_RESPONSE_BYTES bytes")
+            }
+            val charset = body.contentType()?.charset(Charsets.UTF_8) ?: Charsets.UTF_8
+            return source.readString(charset)
         }
 
         private suspend fun postRaw(
@@ -414,7 +413,7 @@ class HttpMcpEndpoint private constructor(
                 .readTimeout(timeoutSec.toLong(), TimeUnit.SECONDS)
                 .followRedirects(false).followSslRedirects(false).build()
             return client.newCall(request).awaitBody(timeoutSec) { response ->
-                RawResponse(response.code, response.header("Mcp-Session-Id"), response.body?.string().orEmpty())
+                RawResponse(response.code, response.header("Mcp-Session-Id"), readCappedBody(response))
             }
         }
 

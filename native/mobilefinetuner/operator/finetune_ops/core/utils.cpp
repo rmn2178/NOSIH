@@ -8,7 +8,9 @@
  */
 
 #include "utils.h"
+#include <cstdint>
 #include <fstream>
+#include <limits>
 #include <thread>
 #include <sstream>
 #include <iomanip>
@@ -105,49 +107,181 @@ size_t get_memory_usage() {
 }
 
 void save_tensor_binary(const Tensor& tensor, const std::string& path) {
+    constexpr size_t kMaxTensorDims = 16;
+
     std::ofstream file(path, std::ios::binary);
     if (!file) {
         throw std::runtime_error("Failed to open file for writing: " + path);
     }
 
     const auto& shape = tensor.shape();
-    int32_t num_dims = static_cast<int32_t>(shape.size());
+    if (shape.size() > kMaxTensorDims) {
+        throw std::runtime_error("save_tensor_binary: tensor rank exceeds maximum supported dimensions");
+    }
+    for (int64_t dim : shape) {
+        if (dim < 0) {
+            throw std::runtime_error("save_tensor_binary: negative dimension in tensor shape");
+        }
+    }
+
+    const int32_t num_dims = static_cast<int32_t>(shape.size());
     file.write(reinterpret_cast<const char*>(&num_dims), sizeof(num_dims));
-    file.write(reinterpret_cast<const char*>(shape.data()),
-               num_dims * sizeof(int32_t));
+    if (!file.good()) {
+        throw std::runtime_error("save_tensor_binary: failed to write tensor rank");
+    }
 
-    int32_t dtype = static_cast<int32_t>(tensor.dtype());
-    file.write(reinterpret_cast<const char*>(&dtype), sizeof(dtype));
+    if (num_dims > 0) {
+        std::vector<int64_t> shape64(shape.begin(), shape.end());
+        file.write(reinterpret_cast<const char*>(shape64.data()),
+                   static_cast<std::streamsize>(shape64.size() * sizeof(int64_t)));
+        if (!file.good()) {
+            throw std::runtime_error("save_tensor_binary: failed to write tensor shape");
+        }
+    }
 
-    const float* data = tensor.data<float>();
-    file.write(reinterpret_cast<const char*>(data),
-               tensor.numel() * sizeof(float));
+    const DType tensor_dtype = tensor.dtype();
+    const size_t elem_size = DTypeUtils::size_of(tensor_dtype);
+    if (elem_size == 0) {
+        throw std::runtime_error("save_tensor_binary: unsupported tensor dtype");
+    }
+    const int32_t dtype_raw = static_cast<int32_t>(tensor_dtype);
+    file.write(reinterpret_cast<const char*>(&dtype_raw), sizeof(dtype_raw));
+    if (!file.good()) {
+        throw std::runtime_error("save_tensor_binary: failed to write tensor dtype");
+    }
+
+    const int64_t numel = tensor.numel();
+    if (numel < 0) {
+        throw std::runtime_error("save_tensor_binary: negative tensor element count");
+    }
+    const uint64_t u_numel = static_cast<uint64_t>(numel);
+    if (u_numel > std::numeric_limits<size_t>::max() / elem_size) {
+        throw std::runtime_error("save_tensor_binary: tensor byte size overflow");
+    }
+    const size_t byte_count = static_cast<size_t>(u_numel) * elem_size;
+    if (byte_count > static_cast<size_t>(std::numeric_limits<std::streamsize>::max())) {
+        throw std::runtime_error("save_tensor_binary: tensor byte size exceeds stream limit");
+    }
+
+    if (byte_count > 0) {
+        const void* raw_ptr = tensor.data_ptr();
+        if (!raw_ptr) {
+            throw std::runtime_error("save_tensor_binary: null tensor data buffer");
+        }
+        std::vector<uint8_t> raw_bytes(byte_count);
+        std::memcpy(raw_bytes.data(), raw_ptr, byte_count);
+        file.write(reinterpret_cast<const char*>(raw_bytes.data()),
+                   static_cast<std::streamsize>(byte_count));
+        if (!file.good()) {
+            throw std::runtime_error("save_tensor_binary: failed to write tensor payload");
+        }
+    }
+
+    file.flush();
+    if (!file.good()) {
+        throw std::runtime_error("save_tensor_binary: failed to flush tensor file: " + path);
+    }
 }
 
 TensorPtr load_tensor_binary(const std::string& path) {
+    constexpr int32_t kMaxTensorDims = 16;
+
     std::ifstream file(path, std::ios::binary);
     if (!file) {
         throw std::runtime_error("Failed to open file for reading: " + path);
     }
 
-    int32_t num_dims;
+    int32_t num_dims = 0;
     file.read(reinterpret_cast<char*>(&num_dims), sizeof(num_dims));
-    std::vector<int> shape(num_dims);
-    file.read(reinterpret_cast<char*>(shape.data()),
-              num_dims * sizeof(int32_t));
+    if (!file.good()) {
+        throw std::runtime_error("load_tensor_binary: failed to read tensor rank");
+    }
+    if (num_dims < 0 || num_dims > kMaxTensorDims) {
+        throw std::runtime_error("load_tensor_binary: invalid tensor rank " + std::to_string(num_dims));
+    }
 
-    int32_t dtype;
-    file.read(reinterpret_cast<char*>(&dtype), sizeof(dtype));
+    std::vector<int64_t> shape(static_cast<size_t>(num_dims));
+    if (num_dims > 0) {
+        file.read(reinterpret_cast<char*>(shape.data()),
+                  static_cast<std::streamsize>(shape.size() * sizeof(int64_t)));
+        if (!file.good()) {
+            throw std::runtime_error("load_tensor_binary: failed to read tensor shape");
+        }
+    }
 
-    size_t data_size = std::accumulate(shape.begin(), shape.end(), 1LL,
-                                     std::multiplies<size_t>());
-    std::vector<float> data(data_size);
-    file.read(reinterpret_cast<char*>(data.data()),
-              data_size * sizeof(float));
+    bool has_zero_dim = false;
+    for (int64_t dim : shape) {
+        if (dim < 0) {
+            throw std::runtime_error("load_tensor_binary: negative dimension in shape");
+        }
+        if (dim == 0) {
+            has_zero_dim = true;
+        }
+    }
 
-    std::vector<int64_t> shape64(shape.begin(), shape.end());
-    return std::make_shared<Tensor>(shape64, data.data(),
-                                  static_cast<DType>(dtype));
+    int64_t numel = 0;
+    if (!shape.empty() && !has_zero_dim) {
+        numel = 1;
+        for (int64_t dim : shape) {
+            if (numel > std::numeric_limits<int64_t>::max() / dim) {
+                throw std::runtime_error("load_tensor_binary: tensor element count overflow");
+            }
+            numel *= dim;
+        }
+    }
+
+    int32_t dtype_raw = 0;
+    file.read(reinterpret_cast<char*>(&dtype_raw), sizeof(dtype_raw));
+    if (!file.good()) {
+        throw std::runtime_error("load_tensor_binary: failed to read tensor dtype");
+    }
+    if (dtype_raw < static_cast<int32_t>(DType::kFloat32) ||
+        dtype_raw > static_cast<int32_t>(DType::kUInt8)) {
+        throw std::runtime_error("load_tensor_binary: invalid DType value " + std::to_string(dtype_raw));
+    }
+    const DType dtype = static_cast<DType>(dtype_raw);
+    const size_t elem_size = DTypeUtils::size_of(dtype);
+    if (elem_size == 0) {
+        throw std::runtime_error("load_tensor_binary: unsupported DType with zero size");
+    }
+
+    const uint64_t u_numel = static_cast<uint64_t>(numel);
+    if (u_numel > std::numeric_limits<size_t>::max() / elem_size) {
+        throw std::runtime_error("load_tensor_binary: tensor byte size overflow");
+    }
+    const size_t byte_count = static_cast<size_t>(u_numel) * elem_size;
+    if (byte_count > static_cast<size_t>(std::numeric_limits<std::streamsize>::max())) {
+        throw std::runtime_error("load_tensor_binary: tensor byte size exceeds stream limit");
+    }
+
+    const std::streampos payload_pos = file.tellg();
+    file.seekg(0, std::ios::end);
+    const std::streampos end_pos = file.tellg();
+    if (!file.good() || payload_pos < 0 || end_pos < payload_pos) {
+        throw std::runtime_error("load_tensor_binary: failed to query remaining file size");
+    }
+    const uint64_t remaining = static_cast<uint64_t>(end_pos - payload_pos);
+    if (byte_count > remaining) {
+        throw std::runtime_error("load_tensor_binary: truncated tensor payload");
+    }
+    file.seekg(payload_pos);
+    if (!file.good()) {
+        throw std::runtime_error("load_tensor_binary: failed to seek to tensor payload");
+    }
+
+    std::vector<uint8_t> raw_bytes(byte_count);
+    if (byte_count > 0) {
+        file.read(reinterpret_cast<char*>(raw_bytes.data()),
+                  static_cast<std::streamsize>(byte_count));
+        if (!file.good()) {
+            throw std::runtime_error("load_tensor_binary: failed to read tensor payload");
+        }
+    }
+
+    return std::make_shared<Tensor>(
+        shape,
+        byte_count > 0 ? static_cast<const void*>(raw_bytes.data()) : nullptr,
+        dtype);
 }
 
 std::string shape_to_string(const std::vector<int64_t>& shape) {
@@ -300,9 +434,9 @@ int get_simd_alignment() {
 class ThreadPool::Impl {
 public:
     explicit Impl(size_t num_threads)
-        : stop_(false) {
+        : active_tasks_(0), stop_(false) {
         if (num_threads == 0) {
-            num_threads = std::thread::hardware_concurrency();
+            num_threads = std::max<size_t>(1, std::thread::hardware_concurrency());
         }
 
         workers_.reserve(num_threads);
@@ -320,7 +454,18 @@ public:
                         }
                         task = std::move(tasks_.front());
                         tasks_.pop();
+                        ++active_tasks_;
                     }
+                    struct ActiveTaskGuard {
+                        Impl* self;
+                        ~ActiveTaskGuard() {
+                            std::unique_lock<std::mutex> lock(self->queue_mutex_);
+                            --self->active_tasks_;
+                            if (self->tasks_.empty() && self->active_tasks_ == 0) {
+                                self->done_condition_.notify_all();
+                            }
+                        }
+                    } guard{this};
                     task();
                 }
             });
@@ -338,29 +483,21 @@ public:
         }
     }
 
-    template<typename F, typename... Args>
-    auto submit(F&& f, Args&&... args) {
-        using return_type = std::invoke_result_t<F, Args...>;
-
-        auto task = std::make_shared<std::packaged_task<return_type()>>(
-            std::bind(std::forward<F>(f),
-                     std::forward<Args>(args)...)
-        );
-
-        auto future = task->get_future();
+    void enqueue(std::function<void()> task) {
         {
             std::unique_lock<std::mutex> lock(queue_mutex_);
-            tasks_.emplace([task]() { (*task)(); });
+            if (stop_) {
+                throw std::runtime_error("Cannot enqueue task on stopped ThreadPool");
+            }
+            tasks_.emplace(std::move(task));
         }
         condition_.notify_one();
-
-        return future;
     }
 
     void wait_all() {
         std::unique_lock<std::mutex> lock(queue_mutex_);
-        condition_.wait(lock, [this] {
-            return tasks_.empty();
+        done_condition_.wait(lock, [this] {
+            return tasks_.empty() && active_tasks_ == 0;
         });
     }
 
@@ -373,6 +510,8 @@ private:
     std::queue<std::function<void()>> tasks_;
     std::mutex queue_mutex_;
     std::condition_variable condition_;
+    std::condition_variable done_condition_;
+    size_t active_tasks_;
     bool stop_;
 };
 
@@ -381,10 +520,8 @@ ThreadPool::ThreadPool(size_t num_threads)
 
 ThreadPool::~ThreadPool() = default;
 
-template<typename F, typename... Args>
-auto ThreadPool::submit(F&& f, Args&&... args) {
-    return impl_->submit(std::forward<F>(f),
-                        std::forward<Args>(args)...);
+void ThreadPool::enqueue(std::function<void()> task) {
+    impl_->enqueue(std::move(task));
 }
 
 void ThreadPool::wait_all() {

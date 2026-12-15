@@ -251,7 +251,10 @@ void LoraSaver::save_safetensors(const std::string& path,
     }
     
     // 元数据
-    header_json << ",\"__metadata__\":{";
+    if (!sorted_keys.empty()) {
+        header_json << ",";
+    }
+    header_json << "\"__metadata__\":{";
     header_json << "\"rank\":\"" << spec.rank << "\",";
     header_json << "\"alpha\":\"" << spec.alpha << "\",";
     header_json << "\"dropout\":\"" << spec.dropout << "\",";

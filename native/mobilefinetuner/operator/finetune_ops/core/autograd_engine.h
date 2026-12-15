@@ -122,6 +122,7 @@ public:
      */
     void set_enabled(bool enabled) { enabled_ = enabled; }
     bool is_enabled() const { return enabled_; }
+    bool is_capturing() const { return capture_ != nullptr; }
 
     using Gradients = std::unordered_map<const Tensor*, TensorPtr>;
     struct EngineState {

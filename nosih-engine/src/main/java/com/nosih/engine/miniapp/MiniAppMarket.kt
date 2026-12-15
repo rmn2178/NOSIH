@@ -2,6 +2,7 @@ package com.nosih.engine.miniapp
 
 import android.content.Context
 import com.nosih.core.miniapp.MiniAppPackage
+import com.nosih.engine.nosih.NosihAgentBridge
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl
@@ -84,6 +85,9 @@ class MiniAppMarket(private val http: OkHttpClient = client, private val base: H
         val (owner, name) = repo.split('/')
         val url = base.newBuilder().addPathSegment(owner).addPathSegment(name).addPathSegment("main")
             .addPathSegments(path).build()
+        if (NosihAgentBridge.isExternalNetworkBlocked(url.toString())) {
+            throw IOException("External network blocked in offline mode")
+        }
         val request = Request.Builder().url(url).build()
         return http.newCall(request).execute().use { response ->
             if (!response.isSuccessful) throw IOException("HTTP ${response.code}")

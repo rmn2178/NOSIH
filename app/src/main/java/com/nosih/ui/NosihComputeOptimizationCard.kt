@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nosih.ui.theme.MonoStyle
 import com.nosih.ui.theme.PuIcons
+import com.nosih.ui.theme.nosihMetallicCard
 import com.nosih.ui.theme.pu
 import java.util.Locale
 
@@ -102,7 +103,7 @@ fun NosihComputeOptimizationCard(
 ) {
     val c = pu
     val npuColor = c.accent
-    val gpuColor = if (c.dark) Color(0xFF4C9AFF) else Color(0xFF1D6FE2)
+    val gpuColor = c.accentSecondary
     val cpuColor = if (c.dark) Color(0xFF34C77B) else Color(0xFF1A8E52)
 
     val safeNpu = state.npuPercent.coerceIn(0, 100)
@@ -118,10 +119,8 @@ fun NosihComputeOptimizationCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(c.surface)
-            .border(1.dp, c.line, RoundedCornerShape(16.dp))
-            .padding(14.dp),
+            .nosihMetallicCard(radius = 20.dp, accentRim = isThermalWarning)
+            .padding(16.dp),
     ) {
         // Header Row: Title + SoC + Active Mode Pill
         Row(

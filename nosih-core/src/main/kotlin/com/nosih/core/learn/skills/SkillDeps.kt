@@ -53,23 +53,27 @@ object SkillDeps {
             val name = rel.substringAfterLast('/').lowercase()
             when {
                 name == "requirements.txt" -> text.lines().map { it.substringBefore('#').trim() }
-                    .filter { it.isNotEmpty() && !it.startsWith("-") }.forEach { out += "py:$it" }
+                    .filter { isValidPyRequirement(it) }.forEach { out += "py:$it" }
                 name == "package.json" -> PKG_DEPS.findAll(text.substringAfter("\"dependencies\"", "").substringBefore('}'))
-                    .forEach { out += "npm:${it.groupValues[1]}" }
+                    .map { it.groupValues[1] }.filter(::isValidNpmPackage).forEach { out += "npm:$it" }
                 rel.endsWith(".py") -> PY_IMPORT.findAll(text).map { it.groupValues[1] }
-                    .filter { it !in PY_STDLIB && it !in localPy }.forEach { m -> out += "py:${PIP_NAMES[m] ?: m}=$m" }
+                    .filter { it !in PY_STDLIB && it !in localPy && PY_IDENT.matches(it) }.forEach { m -> out += "py:${PIP_NAMES[m] ?: m}=$m" }
                 rel.endsWith(".js") || rel.endsWith(".mjs") || rel.endsWith(".cjs") -> JS_IMPORT.findAll(text)
                     .map { it.groupValues[1].ifEmpty { it.groupValues[2] } }
                     .filter { !it.startsWith(".") && !it.startsWith("/") && !it.startsWith("node:") }
                     .map { if (it.startsWith("@")) it.split('/').take(2).joinToString("/") else it.substringBefore('/') }
-                    .filter { it !in NODE_BUILTINS }.forEach { out += "npm:$it" }
+                    .filter { it !in NODE_BUILTINS && isValidNpmPackage(it) }.forEach { out += "npm:$it" }
             }
             if (interpreter(rel, bytes) != null) commands(text, out) else if (rel.endsWith(".md")) commands(code(text), out)
         }
         commands(code(markdown), out)
-        // 同一个 Python 库从 import 和 pip install 两处都会进来(`py:x=x` 与 `py:x`):留带 import 名的那条
+        // 同一个 Python 库从 import 和 pip install / requirements.txt 两处都会进来(`py:x=x` 与 `py:x>=1.0`):
+        // 只按真正的 `=importName` 挑选，避免把 >= / <= / ~= / != / == / === 误判成 `=importName`。
         val py = out.filter { it.startsWith("py:") }.groupBy { pipBase(it.removePrefix("py:")).lowercase() }
-        val drop = py.values.flatMap { same -> (same.firstOrNull { '=' in it.removePrefix("py:").replace("==", "") } ?: same.first()).let { keep -> same - keep } }.toSet()
+        val drop = py.values.flatMap { same ->
+            val keep = same.firstOrNull { parsePyNeed(it.removePrefix("py:"))?.mod?.isNotEmpty() == true } ?: same.first()
+            same - keep
+        }.toSet()
         return out.filter { it !in drop }
     }
 
@@ -82,14 +86,14 @@ object SkillDeps {
         }
     }
 
-    private fun pipBase(spec: String) = spec.split('<', '>', '=', '!', '~', ';', '[', ' ').first().trim()
+    private fun pipBase(spec: String) = spec.split('<', '>', '=', '!', '~', ';', '[', ' ', '\t').first().trim()
 
     private fun commands(text: String, out: MutableSet<String>) {
         for ((word, pkg) in COMMANDS) if (Regex("(?<![\\w/.-])" + Regex.escape(word) + "(?![\\w-])").containsMatchIn(text)) out += pkg
         PIP_INSTALL.findAll(text).flatMap { args(it.groupValues[1], PIP_VALUE_OPTIONS) }
-            .filter { it.isNotEmpty() && !it.startsWith("-") && it.first().isLetter() && PKG_TOKEN.matches(it) }.forEach { out += "py:$it" }
+            .filter { it.isNotEmpty() && !it.startsWith("-") && it.first().isLetter() && isValidPyRequirement(it) }.forEach { out += "py:$it" }
         NPM_INSTALL.findAll(text).flatMap { args(it.groupValues[1], NPM_VALUE_OPTIONS) }
-            .filter { it.isNotEmpty() && !it.startsWith("-") && (it.first().isLetter() || it.startsWith("@")) && PKG_TOKEN.matches(it) }.forEach { out += "npm:$it" }
+            .filter { it.isNotEmpty() && !it.startsWith("-") && (it.first().isLetter() || it.startsWith("@")) && isValidNpmPackage(it) }.forEach { out += "npm:$it" }
     }
 
     /** 装包命令的参数:到 `#` 注释为止;[valueOptions] 里的选项连同后面的参数(文件名、地址)一起跳过。 */
@@ -103,53 +107,100 @@ object SkillDeps {
         return out
     }
 
+    /** 严格校验 requirements.txt / pip 包声明:允许操作符周围的水平空白与 `4.2.*` 通配符版本,拒绝引号、shell 元字符、任意多词及单个 `=` 后缀。 */
+    internal fun isValidPyRequirement(spec: String): Boolean {
+        if (spec.isEmpty() || spec.startsWith("-")) return false
+        return PY_SPEC.matches(spec)
+    }
+
+    private fun isValidApkPackage(pkg: String): Boolean = APK_PKG.matches(pkg)
+
+    private fun isValidNpmPackage(pkg: String): Boolean {
+        if (!PKG_TOKEN.matches(pkg) || !NPM_PKG.matches(pkg)) return false
+        val base = npmModuleDir(pkg)
+        return base.split('/').none { it.isEmpty() || it == "." || it == ".." }
+    }
+
+    private fun npmModuleDir(pkg: String): String =
+        if (pkg.startsWith("@")) "@" + pkg.substring(1).substringBefore('@') else pkg.substringBefore('@')
+
+    private data class PyInstall(val base: String, val mod: String, val pip: String)
+
+    /** 校验 `py:` 项:允许纯 [isValidPyRequirement],或内部 import 生成的 `<validPyReq>=<validPyIdent>`。 */
+    private fun parsePyNeed(raw: String): PyInstall? {
+        if (isValidPyRequirement(raw)) {
+            val base = pipBase(raw)
+            if (!PY_NAME.matches(base)) return null
+            return PyInstall(base = base, mod = "", pip = raw)
+        }
+        val eq = raw.lastIndexOf('=')
+        if (eq <= 0 || eq >= raw.lastIndex) return null
+        val pip = raw.substring(0, eq)
+        val mod = raw.substring(eq + 1)
+        if (!isValidPyRequirement(pip) || !PY_IDENT.matches(mod)) return null
+        val base = pipBase(pip)
+        if (!PY_NAME.matches(base)) return null
+        return PyInstall(base = base, mod = mod, pip = pip)
+    }
+
     /**
      * 补装依赖的 shell 脚本:已经有的跳过;包索引只下一次,系统程序和 Alpine 预编译的 `py3-*`(musl 上不用现场编译)一次 `apk add` 装齐,
      * 仓库里没有的 Python 库再 pip,pip 要编译时先装编译工具再试一次;npm 包装到 [NODE_PREFIX]。缺的最后列在 `MISSING:` 一行,退出码 3。
      */
     fun installScript(needs: List<String>): String {
         fun q(s: String) = "'" + s.replace("'", "'\\''") + "'"
-        val apk = needs.filter { it.startsWith("apk:") }.map { it.removePrefix("apk:") }
-        val py = needs.filter { it.startsWith("py:") }.map { it.removePrefix("py:") }
-        val npm = needs.filter { it.startsWith("npm:") }.map { it.removePrefix("npm:") }
+        val apk = needs.filter { it.startsWith("apk:") }.map { it.removePrefix("apk:") }.filter(::isValidApkPackage)
+        val py = needs.filter { it.startsWith("py:") }.mapNotNull { parsePyNeed(it.removePrefix("py:")) }
+        val npm = needs.filter { it.startsWith("npm:") }.map { it.removePrefix("npm:") }.filter(::isValidNpmPackage)
         return buildString {
-            appendLine("fail=''; want=''; pyrest=''")
+            appendLine("fail=''")
+            appendLine("set --")
             appendLine("export PIP_DISABLE_PIP_VERSION_CHECK=1 PIP_BREAK_SYSTEM_PACKAGES=1")
             // 包索引只下一次(之后 apk 都用本地缓存的索引);缺的系统包和找得到的 py3-* 一次 apk add 装齐
             if (apk.isNotEmpty() || py.isNotEmpty()) appendLine("apk update -q >/dev/null 2>&1")
-            if (apk.isNotEmpty()) appendLine("for p in ${apk.joinToString(" ", transform = ::q)}; do apk info -e \"\$p\" >/dev/null 2>&1 || want=\"\$want \$p\"; done")
-            if (py.isNotEmpty()) {
-                appendLine("has() { if [ -n \"\$2\" ]; then python3 -c \"import \$2\" >/dev/null 2>&1; else python3 -m pip show -q \"\$1\" >/dev/null 2>&1; fi; }")
-                appendLine("for spec in ${py.joinToString(" ", transform = ::q)}; do")
-                appendLine("  case \"\$spec\" in *=*) case \"\$spec\" in *==*|*'>='*|*'<='*|*'~='*|*'!='*) pip=\"\$spec\"; mod='';; *) pip=\"\${spec%=*}\"; mod=\"\${spec##*=}\";; esac;; *) pip=\"\$spec\"; mod='';; esac")
-                appendLine("  base=\$(echo \"\$pip\" | sed 's/[<>=!~;\\[ ].*//')")
-                appendLine("  has \"\$base\" \"\$mod\" && continue")
-                appendLine("  low=\$(echo \"\$base\" | tr 'A-Z_.' 'a-z--')")
-                appendLine("  for a in \"py3-\$low\" \"py3-\${low#python-}\" \${mod:+\"py3-\$mod\"}; do apk search -e \"\$a\" 2>/dev/null | grep -q \"^\$a-[0-9]\" && { want=\"\$want \$a\"; break; }; done")
-                appendLine("  pyrest=\"\$pyrest \$base|\$mod|\$pip\"")
-                appendLine("done")
+            if (apk.isNotEmpty()) {
+                appendLine("for p in ${apk.joinToString(" ", transform = ::q)}; do apk info -e \"\$p\" >/dev/null 2>&1 || set -- \"\$@\" \"\$p\"; done")
             }
-            appendLine("if [ -n \"\$want\" ]; then")
-            appendLine("  echo \"installing\$want\"")
-            appendLine("  apk add -q \$want >/dev/null 2>&1 || for p in \$want; do apk add -q \"\$p\" >/dev/null 2>&1 || case \"\$p\" in py3-*) ;; *) fail=\"\$fail apk:\$p\";; esac; done")
+            if (py.isNotEmpty()) {
+                appendLine("has() { if [ -n \"\$2\" ]; then python3 -c \"import importlib, sys; importlib.import_module(sys.argv[1])\" \"\$2\" >/dev/null 2>&1; else python3 -m pip show -q \"\$1\" >/dev/null 2>&1; fi; }")
+                for (item in py) {
+                    val low = item.base.lowercase().replace('_', '-').replace('.', '-')
+                    val candidates = buildList {
+                        add("py3-$low")
+                        add("py3-${low.removePrefix("python-")}")
+                        if (item.mod.isNotEmpty()) add("py3-${item.mod}")
+                    }.distinct().filter(::isValidApkPackage)
+                    if (candidates.isNotEmpty()) {
+                        appendLine("if ! has ${q(item.base)} ${q(item.mod)}; then")
+                        appendLine("  for a in ${candidates.joinToString(" ", transform = ::q)}; do apk search -e \"\$a\" 2>/dev/null | grep -Fq \"\$a-\" && { set -- \"\$@\" \"\$a\"; break; }; done")
+                        appendLine("fi")
+                    }
+                }
+            }
+            appendLine("if [ \"\$#\" -gt 0 ]; then")
+            appendLine("  echo \"installing \$*\"")
+            appendLine("  apk add -q \"\$@\" >/dev/null 2>&1 || for p in \"\$@\"; do apk add -q \"\$p\" >/dev/null 2>&1 || case \"\$p\" in py3-*) ;; *) fail=\"\$fail apk:\$p\";; esac; done")
             appendLine("fi")
             if (py.isNotEmpty()) {
-                appendLine("for e in \$pyrest; do")
-                appendLine("  base=\${e%%|*}; r=\${e#*|}; mod=\${r%%|*}; pip=\${r#*|}")
-                appendLine("  has \"\$base\" \"\$mod\" && continue")
-                appendLine("  echo \"installing \$base\"")
-                appendLine("  python3 -m pip install -q \"\$pip\" >/dev/null 2>&1 && continue")
+                appendLine("install_py() {")
+                appendLine("  has \"\$1\" \"\$2\" && return 0")
+                appendLine("  echo \"installing \$1\"")
+                appendLine("  python3 -m pip install -q \"\$3\" >/dev/null 2>&1 && return 0")
                 appendLine("  apk add -q build-base python3-dev musl-dev linux-headers libffi-dev >/dev/null 2>&1")
-                appendLine("  python3 -m pip install -q \"\$pip\" >/dev/null 2>&1 || fail=\"\$fail py:\$base\"")
-                appendLine("done")
+                appendLine("  python3 -m pip install -q \"\$3\" >/dev/null 2>&1 || fail=\"\$fail py:\$1\"")
+                appendLine("}")
+                for (item in py) {
+                    appendLine("install_py ${q(item.base)} ${q(item.mod)} ${q(item.pip)}")
+                }
             }
             if (npm.isNotEmpty()) {
                 appendLine("mkdir -p $NODE_PREFIX")
-                appendLine("for n in ${npm.joinToString(" ", transform = ::q)}; do")
-                appendLine("  b=\$(echo \"\$n\" | sed 's/\\(.\\)@.*/\\1/')")
-                appendLine("  [ -d \"$NODE_PREFIX/node_modules/\$b\" ] && continue")
-                appendLine("  echo \"installing \$n\"; npm install --prefix $NODE_PREFIX --no-audit --no-fund --silent \"\$n\" >/dev/null 2>&1 || fail=\"\$fail npm:\$n\"")
-                appendLine("done")
+                for (pkg in npm) {
+                    val dir = npmModuleDir(pkg)
+                    appendLine("if [ ! -d ${q("$NODE_PREFIX/node_modules/$dir")} ]; then")
+                    appendLine("  echo \"installing \"${q(pkg)}; npm install --prefix $NODE_PREFIX --no-audit --no-fund --silent ${q(pkg)} >/dev/null 2>&1 || fail=\"\$fail npm:${pkg}\"")
+                    appendLine("fi")
+                }
             }
             appendLine("[ -z \"\$fail\" ] || { echo \"MISSING:\$fail\"; exit 3; }")
         }
@@ -197,6 +248,19 @@ object SkillDeps {
 
     /** 装包命令里的一个包名(可带版本、extras);带括号、引号的是代码,不是包名。 */
     private val PKG_TOKEN = Regex("[@A-Za-z0-9][\\w.@/\\[\\],=<>~!-]*")
+    private val PY_NAME = Regex("^[A-Za-z0-9][A-Za-z0-9._-]*$")
+    private val PY_IDENT = Regex("^[A-Za-z_][A-Za-z0-9_]*$")
+    /**
+     * 严格 PEP-508/440 子集:允许包名、extras、多条件版本比较(==, ===, >=, <=, ~=, !=, >, <)、操作符周围水平空白及 `4.2.*` 通配符版本；
+     * 拒绝引号、shell 元字符、任意多词及单个 `=` 后缀。
+     */
+    private val PY_SPEC = Regex(
+        "^[A-Za-z0-9][A-Za-z0-9._-]*(?:\\[[A-Za-z0-9._,-]+\\])?" +
+            "(?:[ \\t]*(?:===|==|>=|<=|~=|!=|>|<)[ \\t]*[A-Za-z0-9][A-Za-z0-9._+-]*(?:\\.\\*)?" +
+            "(?:[ \\t]*,[ \\t]*(?:===|==|>=|<=|~=|!=|>|<)[ \\t]*[A-Za-z0-9][A-Za-z0-9._+-]*(?:\\.\\*)?)*)?$",
+    )
+    private val APK_PKG = Regex("^[A-Za-z0-9][A-Za-z0-9._+-]*$")
+    private val NPM_PKG = Regex("^(?:@[A-Za-z0-9._-]+/)?[A-Za-z0-9][A-Za-z0-9._-]*(?:@[A-Za-z0-9._^~>=<+-]+)?$")
     private val PY_STDLIB = setOf(
         "posixpath", "ntpath", "genericpath", "sre_compile", "sre_parse", "sre_constants", "_thread", "__main__",
         "__future__", "abc", "argparse", "array", "ast", "asyncio", "base64", "binascii", "bisect", "builtins", "bz2", "calendar", "cgi",

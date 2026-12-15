@@ -21,10 +21,11 @@ import kotlin.coroutines.CoroutineContext
  *   但和 [exclusive] 互斥:重置删到一半时,不会有人又在里面建出目录(那样最后的 rmdir 会 ENOTEMPTY)。
  *
  * 有人在等 [exclusive] 时,新来的 [shared] 也排在它后面,重置不会被源源不断的命令饿死。
- * 同一条协程链里已经拿着(任一种)时再拿直接放行,嵌套调用不会自己锁死自己。
+ * 同一条协程链里重入规则:Exclusive -> Exclusive、Exclusive -> Shared、Shared -> Shared 放行;
+ * Shared -> Exclusive 升级抛 [IllegalStateException]。
  *
  * - [lease]:长驻进程(沙箱里的 stdio MCP server)用的 shared,活多久拿多久,但可以被收回:
- *   [exclusive] 一拿到入口就收回所有租约(通知持有者停掉进程,许可当场放掉),不会被一个长驻进程挡上几十分钟;
+ *   [exclusive] 在进入前先收回所有租约(通知持有者停掉进程,许可当场放掉),不会被一个长驻进程挡上几十分钟;
  *   漏关的租约也挡不住重置。换根文件系统、清工作区之后进程本来也跑不下去,停掉比让它在删掉的目录上接着跑干净。
  */
 class SandboxTree {
@@ -35,23 +36,42 @@ class SandboxTree {
     private val count = Mutex()
     private var holders = 0
 
-    /** 这条协程链此刻拿着哪几棵树的许可。 */
-    private class Held(val trees: Set<SandboxTree>) : AbstractCoroutineContextElement(Key) {
+    private enum class Mode { Shared, Exclusive }
+
+    /** 这条协程链此刻拿着哪几棵树的许可及模式。 */
+    private class Held(val trees: Map<SandboxTree, Mode>) : AbstractCoroutineContextElement(Key) {
         companion object Key : CoroutineContext.Key<Held>
     }
 
-    private suspend fun heldTrees() = currentCoroutineContext()[Held]?.trees.orEmpty()
+    private suspend fun heldTrees(): Map<SandboxTree, Mode> = currentCoroutineContext()[Held]?.trees.orEmpty()
 
     suspend fun <T> exclusive(block: suspend () -> T): T {
         val held = heldTrees()
-        if (this in held) return block()
-        return entry.withLock {
+        when (held[this]) {
+            Mode.Exclusive -> return block()
+            Mode.Shared -> throw IllegalStateException("Cannot upgrade shared SandboxTree lock to exclusive")
+            null -> Unit
+        }
+        // 不在持有 entry 期间执行外部 onRevoke 回调，防止回调再调 shared()/exclusive() 时死锁。
+        while (true) {
             revokeLeases()
-            noShared.withLock { withContext(Held(held + this)) { block() } }
+            entry.lock()
+            val remaining = synchronized(leases) { leases.filter { !it.revoked && !it.released.isCompleted } }
+            if (remaining.isNotEmpty()) {
+                entry.unlock()
+                continue
+            }
+            try {
+                return noShared.withLock {
+                    withContext(Held(held + (this to Mode.Exclusive))) { block() }
+                }
+            } finally {
+                entry.unlock()
+            }
         }
     }
 
-    /** 登记着的租约(含还在排队的);[exclusive] 拿着 [entry] 时逐个收回。 */
+    /** 登记着的租约(含还在排队的);[exclusive] 在锁外逐个收回。 */
     private val leases = LinkedHashSet<Lease>()
 
     /**
@@ -123,11 +143,24 @@ class SandboxTree {
     suspend fun <T> shared(block: suspend () -> T): T {
         val held = heldTrees()
         if (this in held) return block()
-        entry.withLock { count.withLock { if (holders++ == 0) noShared.lock() } }
+        var acquired = false
         try {
-            return withContext(Held(held + this)) { block() }
+            entry.withLock {
+                count.withLock {
+                    if (holders == 0) noShared.lock()
+                    holders++
+                    acquired = true
+                }
+            }
+            return withContext(Held(held + (this to Mode.Shared))) { block() }
         } finally {
-            withContext(NonCancellable) { count.withLock { if (--holders == 0) noShared.unlock() } }
+            if (acquired) {
+                withContext(NonCancellable) {
+                    count.withLock {
+                        if (--holders == 0) noShared.unlock()
+                    }
+                }
+            }
         }
     }
 }

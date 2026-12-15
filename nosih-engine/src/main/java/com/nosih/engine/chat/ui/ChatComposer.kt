@@ -57,7 +57,9 @@ import androidx.compose.ui.unit.dp
 import com.nosih.engine.R
 import com.nosih.engine.ui.components.GlassBackdrop
 import com.nosih.engine.ui.components.GlassBar
+import com.nosih.engine.ui.theme.MetallicSilver
 import com.nosih.engine.ui.theme.MikaIcons
+import com.nosih.engine.ui.theme.NeuralViolet
 import com.nosih.engine.ui.theme.MikaSize
 import com.nosih.engine.ui.theme.MikaTheme
 import com.nosih.engine.ui.theme.MikaType
@@ -238,8 +240,27 @@ internal fun Composer(
                 VoiceFloat(vh, vState, title, backdrop, reduceMotion)
             }
             Box(Modifier.fillMaxWidth()) {
-            // 实底卡片:半透明玻璃在两行身后衬的底不一致会显出两个色,输入栏不走高斯模糊
-            GlassBar(Modifier.fillMaxWidth().keepsKeyboard()) {
+            // 黑曜石银浮空胶囊:聚焦或有输入时亮起冰青微光边框
+            val activeRim = fieldFocused || text.isNotEmpty()
+            val composerBorder = remember(c.isDark, activeRim, c.glassEdge, c.accent) {
+                if (activeRim) {
+                    Brush.horizontalGradient(
+                        if (c.isDark) listOf(MetallicSilver.copy(alpha = 0.48f), c.accent.copy(alpha = 0.82f), NeuralViolet.copy(alpha = 0.50f))
+                        else listOf(MetallicSilver.copy(alpha = 0.85f), c.accent.copy(alpha = 0.80f), c.accent.copy(alpha = 0.45f)),
+                    )
+                } else {
+                    Brush.horizontalGradient(
+                        if (c.isDark) listOf(MetallicSilver.copy(alpha = 0.24f), c.glassEdge, MetallicSilver.copy(alpha = 0.18f))
+                        else listOf(c.glassEdge, MetallicSilver.copy(alpha = 0.90f), c.glassEdge),
+                    )
+                }
+            }
+            GlassBar(
+                Modifier.fillMaxWidth().keepsKeyboard(),
+                backdrop = backdrop,
+                borderBrush = composerBorder,
+                borderWidth = if (activeRim) 1.dp else 0.75.dp,
+            ) {
                 val canSend = if (editing != null) EditableMessageParts.canSave(editing.originalGoal, text)
                 else AttachTray.canSend(text, attachments, importing)
                 // 两行:第一行纯输入,第二行按钮;字再多按钮排布也不动
@@ -316,11 +337,11 @@ internal fun Composer(
                             Box(
                                 Modifier.size(MikaSize.IconButton)
                                     .clip(CircleShape)
-                                    .background(if (canSend) c.ink else c.neutralSoft)
+                                    .background(if (canSend) c.accent else c.neutralSoft)
                                     .clickable(enabled = canSend, onClickLabel = stringResource(R.string.chat_send)) { onSend() },
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Icon(MikaIcons.Up, stringResource(R.string.chat_send), Modifier.size(20.dp), tint = if (canSend) c.bg else c.ink3)
+                                Icon(MikaIcons.Up, stringResource(R.string.chat_send), Modifier.size(20.dp), tint = if (canSend) c.onAccent else c.ink3)
                             }
                         }
                     }

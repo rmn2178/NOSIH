@@ -1,6 +1,7 @@
 package com.nosih.engine.task
 
 import com.nosih.core.miniapp.PageValues
+import com.nosih.engine.diag.NosihLog
 import com.nosih.engine.i18n.tr
 import android.app.ActivityManager
 import android.app.Notification
@@ -39,6 +40,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
@@ -97,7 +99,25 @@ class TaskService : Service() {
 
     /** 前台常驻通知属于哪个任务;收尾后留着,直到换成别的任务。 */
     @Volatile internal var foreground: TaskRun? = null
+    @Volatile internal var isForegrounded = false
     internal val notifyLock = Any()
+
+    internal fun leaveForeground() {
+        synchronized(notifyLock) {
+            foreground = null
+            if (isForegrounded) {
+                runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+                isForegrounded = false
+            }
+        }
+    }
+
+    internal fun isForegroundStartAction(action: String?): Boolean =
+        action == ACTION_START ||
+            action == ACTION_START_TRIGGER ||
+            action == ACTION_START_WORKFLOW ||
+            action == ACTION_START_MCP ||
+            action == ACTION_START_CHANNEL
     internal val workflowStarts = AtomicInteger()
     @Volatile internal var lastStartId = 0
 
@@ -152,7 +172,7 @@ class TaskService : Service() {
         ensureChannels(this)
         // 留着的那一页变了:通知跟着换;关掉了而没有任务时退出前台、停掉服务
         // 只跟「留着 → 换了 / 关了」:开头那个「没有」不算,免得和正在开始的任务抢着停服务
-        scope.launch {
+        scope.launch(Dispatchers.Main.immediate) {
             var had = false
             keeper.page.collect { p ->
                 if (p == null && !had) return@collect
@@ -169,12 +189,26 @@ class TaskService : Service() {
     internal fun waitKeyOf(intent: Intent) = intent.getIntExtra(EXTRA_WAIT_KEY, -1).takeIf { it >= 0 }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        lastStartId = startId
-        // 系统重交旧启动请求、通知按钮或外部入口都可能在完全退出后到这里:不处理动作,也不让服务驻留
+        synchronized(notifyLock) { lastStartId = startId }
+        val fgAction = isForegroundStartAction(intent?.action)
+        // 系统重交旧启动请求、通知按钮或外部入口都可能在完全退出后到这里:先兑现前台启动约定再安全退出
         if (FeatureFlags.get(this).quitRequested()) {
             if (intent?.action == ACTION_START_TRIGGER) TriggerHandoffWake.release()
+            synchronized(notifyLock) {
+                if (fgAction && !isForegrounded) keepForeground()
+                leaveForeground()
+            }
             stopSelf(startId)
             return START_NOT_STICKY
+        }
+        if (fgAction) {
+            val promoted = synchronized(notifyLock) { isForegrounded || keepForeground() }
+            if (!promoted) {
+                if (intent?.action == ACTION_START_TRIGGER) TriggerHandoffWake.release()
+                NosihLog.w(TAG, "enterForeground failed for action=${intent?.action}; stopping cleanly")
+                stopSelf(startId)
+                return START_NOT_STICKY
+            }
         }
         // 通知按钮带着任务编号,只作用于那个任务(它已结束就不起作用);应用内的按钮作用于显示中的任务
         val run = if (intent?.hasExtra(EXTRA_RUN) == true) intent.getStringExtra(EXTRA_RUN)?.let(center::byKey) else taskState.shownRun
@@ -204,8 +238,13 @@ class TaskService : Service() {
                     channelPeer = triggerChannelPeer(intent))
             } finally { TriggerHandoffWake.release() }
             ACTION_START_WORKFLOW -> {
+                val promoted = synchronized(notifyLock) { isForegrounded || keepForeground() }
+                if (!promoted) {
+                    NosihLog.w(TAG, "enterForeground failed for workflow start; stopping cleanly")
+                    stopSelf(startId)
+                    return START_NOT_STICKY
+                }
                 workflowStarts.incrementAndGet()
-                keepForeground()
                 // 认领步骤到交给任务之间熄屏也不睡过去;步骤开跑后由任务自己那份接着撑
                 val cpu = cpuWake.lease().also { it.acquire() }
                 scope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -231,7 +270,18 @@ class TaskService : Service() {
                         withContext(Dispatchers.IO) { workflows.complete(attemptId, false, "", "start_failed") }
                     } finally {
                         cpu.release()
-                        if (workflowStarts.decrementAndGet() == 0 && !taskState._busy.value && keeper.page.value == null) stopSelf(lastStartId)
+                        val remaining = workflowStarts.decrementAndGet()
+                        if (remaining == 0) {
+                            withContext(NonCancellable + Dispatchers.Main.immediate) {
+                                val stopId = synchronized(notifyLock) {
+                                    if (workflowStarts.get() == 0 && center.runs().isEmpty() && !taskState._busy.value && keeper.page.value == null) {
+                                        leaveForeground()
+                                        lastStartId
+                                    } else null
+                                }
+                                if (stopId != null) stopSelf(stopId)
+                            }
+                        }
                     }
                 }
                 return START_NOT_STICKY
@@ -280,7 +330,15 @@ class TaskService : Service() {
                 run?.confirm(choice, key)
             }
         }
-        if (workflowStarts.get() == 0 && !taskState._busy.value && keeper.page.value == null) stopSelf(startId)
+        val shouldStop = synchronized(notifyLock) {
+            if (center.runs().isEmpty() && workflowStarts.get() == 0 && !taskState._busy.value && keeper.page.value == null) {
+                leaveForeground()
+                true
+            } else {
+                false
+            }
+        }
+        if (shouldStop) stopSelf(startId)
         return START_NOT_STICKY
     }
 
@@ -300,6 +358,7 @@ class TaskService : Service() {
     }
 
     override fun onDestroy() {
+        isForegrounded = false
         pocketGuard.close()
         TriggerHandoffWake.release()
         scope.cancel()

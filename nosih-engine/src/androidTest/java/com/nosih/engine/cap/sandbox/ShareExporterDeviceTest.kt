@@ -41,16 +41,16 @@ class ShareExporterDeviceTest {
         val card = export(f.name, name)
         exported += card.uri
         val saved = card.savedAs
-        assertTrue(saved, saved.startsWith("Download/Mika/"))
+        assertTrue(saved, saved.startsWith("Download/NOSIH/"))
         assertEquals(f.length(), card.size)
         context.contentResolver.query(
             MediaStore.Downloads.EXTERNAL_CONTENT_URI,
             arrayOf(MediaStore.Downloads.SIZE, MediaStore.Downloads.RELATIVE_PATH),
-            "${MediaStore.Downloads.DISPLAY_NAME} = ?", arrayOf(saved.removePrefix("Download/Mika/")), null,
+            "${MediaStore.Downloads.DISPLAY_NAME} = ?", arrayOf(saved.removePrefix("Download/NOSIH/")), null,
         )!!.use { c ->
             assertTrue("not found in MediaStore", c.moveToFirst())
             assertEquals(f.length(), c.getLong(0))
-            assertTrue(c.getString(1), c.getString(1).trimEnd('/').endsWith("Download/Mika"))
+            assertTrue(c.getString(1), c.getString(1).trimEnd('/').endsWith("Download/NOSIH"))
         }
     }
 
@@ -105,7 +105,7 @@ class ShareExporterDeviceTest {
         val apkName = "mika-test-$suffix.apk"
         val apkCard = export(apk.name, apkName)
         exported += apkCard.uri
-        assertEquals("Download/Mika/$apkName", apkCard.savedAs)
+        assertEquals("Download/NOSIH/$apkName", apkCard.savedAs)
         assertEquals(apk.length(), apkCard.size)
         assertEquals("PK", context.contentResolver.openInputStream(android.net.Uri.parse(apkCard.uri))!!.bufferedReader().use { it.readText() })
 
@@ -113,7 +113,7 @@ class ShareExporterDeviceTest {
         val aabName = "mika-test-$suffix.aab"
         val aabCard = export("out.txt", aabName)
         exported += aabCard.uri
-        assertEquals("Download/Mika/$aabName", aabCard.savedAs)
+        assertEquals("Download/NOSIH/$aabName", aabCard.savedAs)
         assertEquals("a", context.contentResolver.openInputStream(android.net.Uri.parse(aabCard.uri))!!.bufferedReader().use { it.readText() })
     }
 }

@@ -251,7 +251,10 @@ void GemmaLoraInjector::save_lora_safetensors(const std::string& path) const {
         offset += nbytes;
     }
     // Metadata
-    header << ",\"__metadata__\":{";
+    if (!keys.empty()) {
+        header << ",";
+    }
+    header << "\"__metadata__\":{";
     header << "\"rank\":\"" << spec_.rank << "\",";
     header << "\"alpha\":\"" << spec_.alpha << "\",";
     header << "\"dropout\":\"" << spec_.dropout << "\",";

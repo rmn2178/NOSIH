@@ -1,5 +1,6 @@
 package com.nosih.widget
 
+import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
 import androidx.compose.runtime.Composable
@@ -15,6 +16,7 @@ import androidx.glance.LocalContext
 import androidx.glance.LocalSize
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
+import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.actionStartActivity
@@ -36,6 +38,7 @@ import androidx.glance.text.TextAlign
 import androidx.glance.text.TextStyle
 import com.nosih.R
 import com.nosih.i18n.tr
+import com.nosih.ui.LaunchToken
 
 /**
  * A grid of the user's saved prompts ([QuickTileStore]); a tap starts the prompt in the chat like a card button, so
@@ -46,9 +49,12 @@ class QuickActionsWidget : GlanceAppWidget() {
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val store = QuickTileStore.get(context)
+        val appWidgetId = runCatching {
+            GlanceAppWidgetManager(context).getAppWidgetId(id)
+        }.getOrDefault(AppWidgetManager.INVALID_APPWIDGET_ID)
         provideContent {
             val custom by store.custom.collectAsState()
-            Grid(custom ?: QuickTiles.defaults())
+            Grid(custom ?: QuickTiles.defaults(), appWidgetId)
         }
     }
 
@@ -67,7 +73,7 @@ class QuickActionsWidget : GlanceAppWidget() {
 }
 
 @Composable
-private fun Grid(tiles: List<QuickTile>) {
+private fun Grid(tiles: List<QuickTile>, appWidgetId: Int = AppWidgetManager.INVALID_APPWIDGET_ID) {
     val context = LocalContext.current
     val size = LocalSize.current
     val (cols, rows) = QuickActionsWidget.grid(size.width.value, size.height.value)
@@ -92,7 +98,7 @@ private fun Grid(tiles: List<QuickTile>) {
             }
             // The tile editor: a quiet pencil column at the end, a full 44dp wide.
             Box(
-                GlanceModifier.width(44.dp).fillMaxHeight().cornerRadius(20.dp).clickable(actionStartActivity(configIntent(context))),
+                GlanceModifier.width(44.dp).fillMaxHeight().cornerRadius(20.dp).clickable(actionStartActivity(configIntent(context, appWidgetId))),
                 contentAlignment = Alignment.Center,
             ) { WidgetIcon(R.drawable.ic_widget_edit, GlanceTheme.colors.onSurfaceVariant, 18.dp, tr("Edit", "편집")) }
         }
@@ -119,9 +125,12 @@ private fun Tile(context: Context, tile: QuickTile, modifier: GlanceModifier) {
     }
 }
 
-/** The tile editor, opened from the widget's pencil (no widget id: the tiles are shared by every grid). */
-fun configIntent(context: Context): Intent =
-    Intent(context, QuickActionsConfigActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+/** The tile editor, opened from the widget's pencil with widget id and a signed [LaunchToken]. */
+fun configIntent(context: Context, appWidgetId: Int = AppWidgetManager.INVALID_APPWIDGET_ID): Intent =
+    Intent(context, QuickActionsConfigActivity::class.java)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+        .putExtra(LaunchToken.EXTRA, LaunchToken.of(context).sign(LaunchToken.widgetConfig(appWidgetId)))
 
 class QuickActionsWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = QuickActionsWidget()

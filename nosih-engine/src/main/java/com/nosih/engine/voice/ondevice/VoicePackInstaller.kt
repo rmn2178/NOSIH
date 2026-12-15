@@ -11,6 +11,7 @@ import com.nosih.engine.download.DownloadFile
 import com.nosih.engine.download.DownloadProgress
 import com.nosih.engine.download.DownloadUrls
 import com.nosih.engine.download.VerifiedDownload
+import com.nosih.engine.nosih.NosihAgentBridge
 import com.nosih.engine.voice.model.VoiceCatalogStore
 import com.nosih.engine.voice.model.VoiceModelEnvironment
 import kotlinx.coroutines.CancellationException
@@ -130,7 +131,9 @@ class VoicePackInstaller(
         if (!lock.tryLock()) return false
         var started = false
         try {
-            val sources = entry.files.map { sources(entry, it) }
+            val sources = entry.files.map { f ->
+                sources(entry, f).filterNot { NosihAgentBridge.isExternalNetworkBlocked(it) }
+            }
             if (sources.any { it.isEmpty() }) return false
             val staging = store.stagingPath(entry)
             val files = entry.files.mapIndexed { i, f ->
@@ -363,7 +366,19 @@ class VoicePackInstaller(
                 catalog = env.voicePackCatalog?.invoke() ?: error("Voice pack catalog is not configured"),
                 store = env.voicePacks ?: error("Voice pack store is not configured"),
                 // 走应用代理(含 SOCKS),不绑定 Wi-Fi:下载只在用户点按时开始
-                download = VerifiedDownload(NetProxy.shared.client(OkHttpClient.Builder().readTimeout(60, TimeUnit.SECONDS))),
+                download = VerifiedDownload(
+                    NetProxy.shared.client(
+                        OkHttpClient.Builder()
+                            .readTimeout(60, TimeUnit.SECONDS)
+                            .addInterceptor { chain ->
+                                val url = chain.request().url.toString()
+                                if (NosihAgentBridge.isExternalNetworkBlocked(url)) {
+                                    throw IOException("External network blocked in offline mode")
+                                }
+                                chain.proceed(chain.request())
+                            },
+                    ),
+                ),
                 mirrors = app.updateMirrors::snapshot,
                 // 拿不到网络信息时按计费处理,宁可多问一次
                 metered = { connectivity?.isActiveNetworkMetered ?: true },

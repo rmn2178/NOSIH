@@ -13,6 +13,7 @@
 #include "backward_functions.h"
 #include "autograd_engine.h"
 #include "tensor_copy.h"
+#include <atomic>
 #include <cmath>
 #include <algorithm>
 #include <numeric>
@@ -51,6 +52,15 @@ namespace ops {
 
 // Helper: register node with new engine (if enabled) or fallback to legacy
 namespace {
+    inline bool autograd_active() {
+        const auto& engine = autograd::Engine::instance();
+        #ifdef USE_NEW_AUTOGRAD_ENGINE
+        return engine.is_enabled() || engine.is_capturing();
+        #else
+        return engine.is_enabled();
+        #endif
+    }
+
     [[maybe_unused]] void register_backward(const TensorPtr& output,
                                             const std::vector<TensorPtr>& inputs,
                                             BackwardFunctionPtr backward_fn) {
@@ -856,9 +866,8 @@ inline void gemm_run_packed_panel(
             }
         }
 
-        if (a->requires_grad() || b->requires_grad()) {
+        if (autograd_active() && (a->requires_grad() || b->requires_grad())) {
             result->set_requires_grad(true);
-
         }
 
         return result;
@@ -876,25 +885,27 @@ inline void gemm_run_packed_panel(
             result_data[i] = op(x_data[i]);
         }
 
-        if (x->requires_grad()) {
+        if (autograd_active() && x->requires_grad()) {
             result->set_requires_grad(true);
+            #ifndef USE_NEW_AUTOGRAD_ENGINE
+            if (autograd::Engine::instance().is_enabled()) {
+                result->set_grad_fn([x](const TensorPtr& grad_output) -> std::vector<TensorPtr> {
+                    auto grad_input = zeros(x->shape(), x->dtype(), x->device());
+                    const float* grad_out_data = grad_output->data<float>();
+                    float* grad_in_data = grad_input->data<float>();
 
-            result->set_grad_fn([x](const TensorPtr& grad_output) -> std::vector<TensorPtr> {
+                    for (int64_t i = 0; i < x->numel(); ++i) {
+                        grad_in_data[i] = grad_out_data[i];
+                    }
 
-                auto grad_input = zeros(x->shape(), x->dtype(), x->device());
-                const float* grad_out_data = grad_output->data<float>();
-                float* grad_in_data = grad_input->data<float>();
+                    if (x->requires_grad()) {
+                        accumulate_gradient(x, grad_input);
+                    }
 
-                for (int64_t i = 0; i < x->numel(); ++i) {
-                    grad_in_data[i] = grad_out_data[i];
-                }
-
-                if (x->requires_grad()) {
-                    accumulate_gradient(x, grad_input);
-                }
-
-                return {grad_input};
-            });
+                    return {grad_input};
+                });
+            }
+            #endif
         }
 
         return result;
@@ -904,7 +915,7 @@ inline void gemm_run_packed_panel(
 TensorPtr add(const TensorPtr& a, const TensorPtr& b) {
     auto result = elementwise_binary_op(a, b, [](float x, float y) { return x + y; });
 
-    if (a->requires_grad() || b->requires_grad()) {
+    if (autograd_active() && (a->requires_grad() || b->requires_grad())) {
         result->set_requires_grad(true);
 
         auto backward_fn = std::make_shared<AddBackward>(a->shape(), b->shape());
@@ -933,7 +944,7 @@ TensorPtr add(const TensorPtr& a, const TensorPtr& b) {
 TensorPtr sub(const TensorPtr& a, const TensorPtr& b) {
     auto result = elementwise_binary_op(a, b, [](float x, float y) { return x - y; });
 
-    if (a->requires_grad() || b->requires_grad()) {
+    if (autograd_active() && (a->requires_grad() || b->requires_grad())) {
         result->set_requires_grad(true);
 
         auto backward_fn = std::make_shared<SubBackward>(a->shape(), b->shape());
@@ -962,7 +973,7 @@ TensorPtr sub(const TensorPtr& a, const TensorPtr& b) {
 TensorPtr mul(const TensorPtr& a, const TensorPtr& b) {
     auto result = elementwise_binary_op(a, b, [](float x, float y) { return x * y; });
 
-    if (a->requires_grad() || b->requires_grad()) {
+    if (autograd_active() && (a->requires_grad() || b->requires_grad())) {
         result->set_requires_grad(true);
 
         auto backward_fn = std::make_shared<MulBackward>(a, b);
@@ -994,7 +1005,7 @@ TensorPtr div(const TensorPtr& a, const TensorPtr& b) {
         return x / y;
     });
     
-    if (a->requires_grad() || b->requires_grad()) {
+    if (autograd_active() && (a->requires_grad() || b->requires_grad())) {
         result->set_requires_grad(true);
         auto backward_fn = std::make_shared<DivBackward>(a, b);
         #ifdef USE_NEW_AUTOGRAD_ENGINE
@@ -1014,7 +1025,7 @@ TensorPtr div(const TensorPtr& a, const TensorPtr& b) {
 
 TensorPtr add(const TensorPtr& tensor, float scalar) {
     auto result = elementwise_unary_op(tensor, [scalar](float x) { return x + scalar; });
-    if (tensor->requires_grad()) {
+    if (autograd_active() && tensor->requires_grad()) {
         result->set_requires_grad(true);
         #ifdef USE_NEW_AUTOGRAD_ENGINE
         auto backward_fn = std::make_shared<PassThroughBackward>();
@@ -1026,7 +1037,7 @@ TensorPtr add(const TensorPtr& tensor, float scalar) {
 
 TensorPtr sub(const TensorPtr& tensor, float scalar) {
     auto result = elementwise_unary_op(tensor, [scalar](float x) { return x - scalar; });
-    if (tensor->requires_grad()) {
+    if (autograd_active() && tensor->requires_grad()) {
         result->set_requires_grad(true);
         #ifdef USE_NEW_AUTOGRAD_ENGINE
         auto backward_fn = std::make_shared<PassThroughBackward>();
@@ -1038,7 +1049,7 @@ TensorPtr sub(const TensorPtr& tensor, float scalar) {
 
 TensorPtr mul(const TensorPtr& tensor, float scalar) {
     auto result = elementwise_unary_op(tensor, [scalar](float x) { return x * scalar; });
-    if (tensor->requires_grad()) {
+    if (autograd_active() && tensor->requires_grad()) {
         result->set_requires_grad(true);
         #ifdef USE_NEW_AUTOGRAD_ENGINE
         auto backward_fn = std::make_shared<ScaleBackward>(scalar);
@@ -1054,7 +1065,7 @@ TensorPtr div(const TensorPtr& tensor, float scalar) {
     auto result = (std::isfinite(inv_scalar) && inv_scalar != 0.0f)
         ? elementwise_unary_op(tensor, [inv_scalar](float x) { return x * inv_scalar; })
         : elementwise_unary_op(tensor, [scalar](float x) { return x / scalar; });
-    if (tensor->requires_grad()) {
+    if (autograd_active() && tensor->requires_grad()) {
         result->set_requires_grad(true);
         #ifdef USE_NEW_AUTOGRAD_ENGINE
         auto backward_fn = std::make_shared<ScaleBackward>(1.0f / scalar);
@@ -1070,7 +1081,7 @@ TensorPtr add(float scalar, const TensorPtr& tensor) {
 
 TensorPtr sub(float scalar, const TensorPtr& tensor) {
     auto result = elementwise_unary_op(tensor, [scalar](float x) { return scalar - x; });
-    if (tensor->requires_grad()) {
+    if (autograd_active() && tensor->requires_grad()) {
         result->set_requires_grad(true);
         #ifdef USE_NEW_AUTOGRAD_ENGINE
         // d(scalar - x)/dx = -1
@@ -1092,7 +1103,7 @@ TensorPtr div(float scalar, const TensorPtr& tensor) {
         if (x == 0.0f) throw TensorError("Division by zero");
         return scalar / x;
     });
-    if (tensor->requires_grad()) {
+    if (autograd_active() && tensor->requires_grad()) {
         result->set_requires_grad(true);
         auto backward_fn = std::make_shared<ScalarOverTensorBackward>(tensor, scalar);
         #ifdef USE_NEW_AUTOGRAD_ENGINE
@@ -1290,7 +1301,7 @@ TensorPtr matmul(const TensorPtr& a, const TensorPtr& b) {
         }
     }
 
-    if (a->requires_grad() || b->requires_grad()) {
+    if (autograd_active() && (a->requires_grad() || b->requires_grad())) {
         result->set_requires_grad(true);
         auto backward_fn = std::make_shared<MatmulBackward>(a, b);
         
@@ -1385,13 +1396,13 @@ TensorPtr matmul_rhs_T(const TensorPtr& a, const TensorPtr& b) {
         #endif
         
         #ifdef USE_NEW_AUTOGRAD_ENGINE
-        if (a->requires_grad() || b->requires_grad()) {
+        if (autograd_active() && (a->requires_grad() || b->requires_grad())) {
             result->set_requires_grad(true);
             auto backward_fn = std::make_shared<MatmulRhsTBackward>(a, b);
             register_backward(result, {a, b}, backward_fn);
         }
         #else
-        if (a->requires_grad() || b->requires_grad()) {
+        if (autograd_active() && (a->requires_grad() || b->requires_grad())) {
             result->set_requires_grad(true);
             auto backward_fn = std::make_shared<MatmulRhsTBackward>(a, b);
             result->set_grad_fn([backward_fn, a, b](const TensorPtr& grad_output) -> std::vector<TensorPtr> {
@@ -1451,13 +1462,13 @@ TensorPtr matmul_rhs_T(const TensorPtr& a, const TensorPtr& b) {
         #endif
         
         #ifdef USE_NEW_AUTOGRAD_ENGINE
-        if (a->requires_grad() || b->requires_grad()) {
+        if (autograd_active() && (a->requires_grad() || b->requires_grad())) {
             result->set_requires_grad(true);
             auto backward_fn = std::make_shared<MatmulRhsTBackward>(a, b);
             register_backward(result, {a, b}, backward_fn);
         }
         #else
-        if (a->requires_grad() || b->requires_grad()) {
+        if (autograd_active() && (a->requires_grad() || b->requires_grad())) {
             result->set_requires_grad(true);
             auto backward_fn = std::make_shared<MatmulRhsTBackward>(a, b);
             result->set_grad_fn([backward_fn, a, b](const TensorPtr& grad_output) -> std::vector<TensorPtr> {
@@ -1503,7 +1514,7 @@ TensorPtr transpose(const TensorPtr& tensor, int dim0, int dim1) {
                           source_strides, result->numel(), DTypeUtils::size_of(tensor->dtype()));
     
     // settingsgradientpropagate
-    if (tensor->requires_grad()) {
+    if (autograd_active() && tensor->requires_grad()) {
         result->set_requires_grad(true);
         #ifdef USE_NEW_AUTOGRAD_ENGINE
         auto backward_fn = std::make_shared<TransposeBackward>(dim0, dim1);
@@ -1554,7 +1565,7 @@ TensorPtr permute(const TensorPtr& tensor, const std::vector<int>& dims) {
     detail::copy_permuted(tensor->data_ptr(), result->data_ptr(), new_shape,
                           source_strides, result->numel(), DTypeUtils::size_of(tensor->dtype()));
 
-    if (tensor->requires_grad()) {
+    if (autograd_active() && tensor->requires_grad()) {
         result->set_requires_grad(true);
         std::vector<int> inv(ndim);
         for (int i = 0; i < ndim; ++i) {
@@ -1577,62 +1588,60 @@ TensorPtr permute(const TensorPtr& tensor, const std::vector<int>& dims) {
 }
 
 TensorPtr linear(const TensorPtr& input, const TensorPtr& weight, const TensorPtr& bias) {
+    TensorPtr result;
+    {
+        // Suppress inner transpose/matmul/add graph registration so LinearBackward
+        // is registered cleanly once without duplicate edges on `result`.
+        autograd::GradModeGuard no_grad(false);
+        result = matmul(input, transpose(weight, 0, 1));
 
-    auto result = matmul(input, transpose(weight, 0, 1));
+        if (bias) {
+            const auto& result_shape = result->shape();
+            const auto& bias_shape = bias->shape();
 
-    if (bias) {
+            if (bias_shape.size() == 1 && result_shape.size() >= 1 &&
+                bias_shape[0] == result_shape.back()) {
+                auto broadcast_result = zeros(result_shape, result->dtype(), result->device());
+                const float* OPS_RESTRICT result_data = result->data<float>();
+                const float* OPS_RESTRICT bias_data = bias->data<float>();
+                float* OPS_RESTRICT output_data = broadcast_result->data<float>();
 
-        const auto& result_shape = result->shape();
-        const auto& bias_shape = bias->shape();
+                const int64_t last_dim = result_shape.back();
+                const int64_t num_rows = (last_dim > 0) ? (result->numel() / last_dim) : 0;
 
-        if (bias_shape.size() == 1 && result_shape.size() >= 1 &&
-            bias_shape[0] == result_shape.back()) {
-
-            auto broadcast_result = zeros(result_shape, result->dtype(), result->device());
-            const float* OPS_RESTRICT result_data = result->data<float>();
-            const float* OPS_RESTRICT bias_data = bias->data<float>();
-            float* OPS_RESTRICT output_data = broadcast_result->data<float>();
-
-            const int64_t last_dim = result_shape.back();
-            const int64_t num_rows = (last_dim > 0) ? (result->numel() / last_dim) : 0;
-
-            for (int64_t r = 0; r < num_rows; ++r) {
-                const float* OPS_RESTRICT r_row = result_data + r * last_dim;
-                float* OPS_RESTRICT o_row = output_data + r * last_dim;
-                int64_t c = 0;
+                for (int64_t r = 0; r < num_rows; ++r) {
+                    const float* OPS_RESTRICT r_row = result_data + r * last_dim;
+                    float* OPS_RESTRICT o_row = output_data + r * last_dim;
+                    int64_t c = 0;
 #if defined(__aarch64__)
-                for (; c + 4 <= last_dim; c += 4) {
-                    vst1q_f32(o_row + c, vaddq_f32(vld1q_f32(r_row + c), vld1q_f32(bias_data + c)));
-                }
+                    for (; c + 4 <= last_dim; c += 4) {
+                        vst1q_f32(o_row + c, vaddq_f32(vld1q_f32(r_row + c), vld1q_f32(bias_data + c)));
+                    }
 #endif
-                for (; c < last_dim; ++c) {
-                    o_row[c] = r_row[c] + bias_data[c];
+                    for (; c < last_dim; ++c) {
+                        o_row[c] = r_row[c] + bias_data[c];
+                    }
                 }
+                result = broadcast_result;
+            } else {
+                result = add(result, bias);
             }
-
-            // Manual broadcast bias addition: Gradient propagation equivalent to add
-            if (result->requires_grad() || bias->requires_grad()) {
-                broadcast_result->set_requires_grad(true);
-                #ifdef USE_NEW_AUTOGRAD_ENGINE
-                auto backward_fn = std::make_shared<AddBackward>(result->shape(), bias->shape());
-                register_backward(broadcast_result, {result, bias}, backward_fn);
-                #endif
-            }
-
-            result = broadcast_result;
-        } else {
-
-            result = add(result, bias);
         }
+        result->set_requires_grad(false);
     }
 
-    if (input->requires_grad() || weight->requires_grad() || (bias && bias->requires_grad())) {
+    if (autograd_active() &&
+        (input->requires_grad() || weight->requires_grad() || (bias && bias->requires_grad()))) {
         result->set_requires_grad(true);
 
         auto backward_fn = std::make_shared<LinearBackward>(input, weight, bias);
-        
+
         #ifdef USE_NEW_AUTOGRAD_ENGINE
-        register_backward(result, {input, weight, bias}, backward_fn);
+        if (bias) {
+            register_backward(result, {input, weight, bias}, backward_fn);
+        } else {
+            register_backward(result, {input, weight}, backward_fn);
+        }
         #else
         result->set_grad_fn([backward_fn, input, weight, bias](const TensorPtr& grad_output) -> std::vector<TensorPtr> {
             auto grads = backward_fn->apply(grad_output);
@@ -1643,7 +1652,7 @@ TensorPtr linear(const TensorPtr& input, const TensorPtr& weight, const TensorPt
             if (weight->requires_grad()) {
                 accumulate_gradient(weight, grads[1]);
             }
-            if (bias && bias->requires_grad()) {
+            if (bias && bias->requires_grad() && grads.size() > 2) {
                 accumulate_gradient(bias, grads[2]);
             }
 
@@ -1658,7 +1667,7 @@ TensorPtr linear(const TensorPtr& input, const TensorPtr& weight, const TensorPt
 TensorPtr relu(const TensorPtr& x) {
     auto result = elementwise_unary_op(x, [](float val) { return std::max(0.0f, val); });
 
-    if (x->requires_grad()) {
+    if (autograd_active() && x->requires_grad()) {
         result->set_requires_grad(true);
 
         auto backward_fn = std::make_shared<ReluBackward>(x);
@@ -1683,7 +1692,7 @@ TensorPtr gelu(const TensorPtr& x) {
         return 0.5f * val * (1.0f + std::tanh(tanh_input));
     });
 
-    if (x->requires_grad()) {
+    if (autograd_active() && x->requires_grad()) {
         result->set_requires_grad(true);
         auto backward_fn = std::make_shared<GeluBackward>(x);
         
@@ -1707,7 +1716,7 @@ TensorPtr sigmoid(const TensorPtr& x) {
     auto y = elementwise_unary_op(x, [](float val) {
         return 1.0f / (1.0f + std::exp(-val));
     });
-    if (x->requires_grad()) {
+    if (autograd_active() && x->requires_grad()) {
         y->set_requires_grad(true);
         auto backward_fn = std::make_shared<SigmoidBackward>(y);
         #ifdef USE_NEW_AUTOGRAD_ENGINE
@@ -1725,7 +1734,7 @@ TensorPtr sigmoid(const TensorPtr& x) {
 
 TensorPtr tanh_op(const TensorPtr& x) {
     auto y = elementwise_unary_op(x, [](float val) { return std::tanh(val); });
-    if (x->requires_grad()) {
+    if (autograd_active() && x->requires_grad()) {
         y->set_requires_grad(true);
         auto backward_fn = std::make_shared<TanhBackward>(y);
         #ifdef USE_NEW_AUTOGRAD_ENGINE
@@ -1795,7 +1804,7 @@ TensorPtr softmax(const TensorPtr& x, int dim) {
         }
     }
 
-    if (x->requires_grad()) {
+    if (autograd_active() && x->requires_grad()) {
         result->set_requires_grad(true);
 
         auto backward_fn = std::make_shared<SoftmaxBackward>(result, dim);
@@ -1869,7 +1878,7 @@ TensorPtr log_softmax(const TensorPtr& x, int dim) {
         }
     }
 
-    if (x->requires_grad()) {
+    if (autograd_active() && x->requires_grad()) {
         result->set_requires_grad(true);
         auto backward_fn = std::make_shared<LogSoftmaxBackward>(x, result, dim);
         
@@ -1922,17 +1931,26 @@ TensorPtr nll_loss(const TensorPtr& input, const TensorPtr& target, const std::s
     if (target->dtype() == DType::kInt32) {
         const int32_t* t = target->data<int32_t>();
         for (int64_t n = 0; n < N; ++n) {
-            int cls = t[n];
+            int64_t cls = static_cast<int64_t>(t[n]);
+            if (cls < 0 || cls >= C) throw TensorError("nll_loss: class index out of range");
+            losses[n] = -x[n * C + cls];
+        }
+    } else if (target->dtype() == DType::kInt64) {
+        const int64_t* t = target->data<int64_t>();
+        for (int64_t n = 0; n < N; ++n) {
+            int64_t cls = t[n];
+            if (cls < 0 || cls >= C) throw TensorError("nll_loss: class index out of range");
+            losses[n] = -x[n * C + cls];
+        }
+    } else if (target->dtype() == DType::kFloat32) {
+        const float* t = target->data<float>();
+        for (int64_t n = 0; n < N; ++n) {
+            int64_t cls = static_cast<int64_t>(t[n]);
             if (cls < 0 || cls >= C) throw TensorError("nll_loss: class index out of range");
             losses[n] = -x[n * C + cls];
         }
     } else {
-        const float* t = target->data<float>();
-        for (int64_t n = 0; n < N; ++n) {
-            int cls = static_cast<int>(t[n]);
-            if (cls < 0 || cls >= C) throw TensorError("nll_loss: class index out of range");
-            losses[n] = -x[n * C + cls];
-        }
+        throw TensorError("nll_loss: target must be int32, int64, or float32");
     }
     TensorPtr result;
     if (reduction == "none") {
@@ -1946,24 +1964,18 @@ TensorPtr nll_loss(const TensorPtr& input, const TensorPtr& target, const std::s
     } else {
         throw TensorError("nll_loss: invalid reduction");
     }
-    if (input->requires_grad()) {
+    if (autograd_active() && input->requires_grad()) {
         result->set_requires_grad(true);
         auto backward_fn = std::make_shared<NLLLossBackward>(input, target, reduction);
         #ifdef USE_NEW_AUTOGRAD_ENGINE
         register_backward(result, {input}, backward_fn);
         #else
-        result->set_grad_fn([input, target, reduction, N, C](const TensorPtr& grad_output) -> std::vector<TensorPtr> {
-            auto grad_input = zeros(input->shape(), input->dtype(), input->device());
-            float* gi = grad_input->data<float>();
-            const float* targ = target->data<float>();
-            float scale = (reduction == "mean") ? (1.0f / static_cast<float>(N)) : 1.0f;
-            float g = grad_output->data<float>()[0];
-            for (int64_t n = 0; n < N; ++n) {
-                int cls = (target->dtype() == DType::kInt32) ? static_cast<int>(target->data<int32_t>()[n]) : static_cast<int>(targ[n]);
-                if (cls >= 0 && cls < C) gi[n * C + cls] = -g * scale;
+        result->set_grad_fn([backward_fn, input](const TensorPtr& grad_output) -> std::vector<TensorPtr> {
+            auto grads = backward_fn->apply(grad_output);
+            if (input->requires_grad() && !grads.empty() && grads[0]) {
+                accumulate_gradient(input, grads[0]);
             }
-            accumulate_gradient(input, grad_input);
-            return {};
+            return grads;
         });
         #endif
     }
@@ -1991,7 +2003,8 @@ TensorPtr batch_norm(const TensorPtr& input, const TensorPtr& weight, const Tens
     float* y = output->data<float>();
 
     // Compute mean/var (training) or use running stats
-    if (training || !running_mean || !running_var) {
+    const bool use_batch_stats = training || !running_mean || !running_var;
+    if (use_batch_stats) {
         for (int64_t c = 0; c < C; ++c) {
             double m = 0.0;
             double v = 0.0;
@@ -2042,15 +2055,14 @@ TensorPtr batch_norm(const TensorPtr& input, const TensorPtr& weight, const Tens
         }
     }
 
-    if (input->requires_grad() || (weight && weight->requires_grad()) || (bias && bias->requires_grad())) {
+    if (autograd_active() && (input->requires_grad() || (weight && weight->requires_grad()) || (bias && bias->requires_grad()))) {
         output->set_requires_grad(true);
-        auto backward_fn = std::make_shared<BatchNormBackward>(input, weight ? weight : nullptr, mean, var, eps);
+        auto backward_fn = std::make_shared<BatchNormBackward>(input, weight ? weight : nullptr, mean, var, eps, use_batch_stats);
         #ifdef USE_NEW_AUTOGRAD_ENGINE
         register_backward(output, {input, weight, bias}, backward_fn);
         #else
-        output->set_grad_fn([input, weight, bias, mean, var, eps](const TensorPtr& grad_output) -> std::vector<TensorPtr> {
-            BatchNormBackward impl(input, weight ? weight : nullptr, mean, var, eps);
-            auto grads = impl.apply(grad_output);
+        output->set_grad_fn([backward_fn, input, weight, bias](const TensorPtr& grad_output) -> std::vector<TensorPtr> {
+            auto grads = backward_fn->apply(grad_output);
             if (input->requires_grad()) accumulate_gradient(input, grads[0]);
             if (weight && weight->requires_grad()) accumulate_gradient(weight, grads[1]);
             if (bias && bias->requires_grad()) accumulate_gradient(bias, grads[2]);
@@ -2162,7 +2174,7 @@ TensorPtr layer_norm(const TensorPtr& input, const TensorPtr& weight, const Tens
         }
     }
 
-    if (input->requires_grad() || weight->requires_grad() || bias->requires_grad()) {
+    if (autograd_active() && (input->requires_grad() || weight->requires_grad() || bias->requires_grad())) {
         result->set_requires_grad(true);
         #ifdef USE_NEW_AUTOGRAD_ENGINE
         auto backward_fn = std::make_shared<LayerNormBackward>(input, weight, bias, nullptr, nullptr, eps);
@@ -2194,7 +2206,7 @@ TensorPtr layer_norm(const TensorPtr& input, const TensorPtr& weight, const Tens
           result_data[i] = val * sigmoid_val;
       }
       
-      if (x->requires_grad()) {
+      if (autograd_active() && x->requires_grad()) {
           result->set_requires_grad(true);
           auto backward_fn = std::make_shared<SiLUBackward>(x);
           #ifdef USE_NEW_AUTOGRAD_ENGINE
@@ -2265,21 +2277,22 @@ TensorPtr layer_norm(const TensorPtr& input, const TensorPtr& weight, const Tens
           }
       }
 
-  // [Translated comment removed - see documentation]
-  result->set_requires_grad(true);
-  #ifdef USE_NEW_AUTOGRAD_ENGINE
-  auto backward_fn = std::make_shared<RMSNormBackward>(input, weight, eps);
-  register_backward(result, {input, weight}, backward_fn);
-  #else
-  result->set_grad_fn([input, weight, eps](const TensorPtr& grad_output) -> std::vector<TensorPtr> {
-      // [Translated comment removed - see documentation]
-      RMSNormBackward impl(input, weight, eps);
-      auto grads = impl.apply(grad_output);
-      if (input->requires_grad()) accumulate_gradient(input, grads[0]);
-      if (weight->requires_grad() && grads.size() > 1) accumulate_gradient(weight, grads[1]);
-      return grads;
-  });
-  #endif
+  if (autograd_active() &&
+      (input->requires_grad() || weight->requires_grad())) {
+      result->set_requires_grad(true);
+      #ifdef USE_NEW_AUTOGRAD_ENGINE
+      auto backward_fn = std::make_shared<RMSNormBackward>(input, weight, eps);
+      register_backward(result, {input, weight}, backward_fn);
+      #else
+      result->set_grad_fn([input, weight, eps](const TensorPtr& grad_output) -> std::vector<TensorPtr> {
+          RMSNormBackward impl(input, weight, eps);
+          auto grads = impl.apply(grad_output);
+          if (input->requires_grad()) accumulate_gradient(input, grads[0]);
+          if (weight->requires_grad() && grads.size() > 1) accumulate_gradient(weight, grads[1]);
+          return grads;
+      });
+      #endif
+  }
 
       return result;
   }
@@ -2328,7 +2341,7 @@ TensorPtr layer_norm(const TensorPtr& input, const TensorPtr& weight, const Tens
               yb[i] = (xb[i] * inv_rms) * w_ptr[i];
           }
       }
-      if (input->requires_grad() || weight->requires_grad()) {
+      if (autograd_active() && (input->requires_grad() || weight->requires_grad())) {
           result->set_requires_grad(true);
           #ifdef USE_NEW_AUTOGRAD_ENGINE
           auto backward_fn = std::make_shared<RMSNormAffineBackward>(input, weight, eps);
@@ -2391,6 +2404,20 @@ TensorPtr layer_norm(const TensorPtr& input, const TensorPtr& weight, const Tens
             losses[b] = -log_probs_data[b * num_classes + target_class];
             valid_count++;
         }
+    } else if (target->dtype() == DType::kInt64) {
+        const int64_t* target_data = target->data<int64_t>();
+        for (int64_t b = 0; b < batch_size; ++b) {
+            int64_t target_class = target_data[b];
+            if (target_class == ignore_index) {
+                losses[b] = 0.0f;
+                continue;
+            }
+            if (target_class < 0 || target_class >= num_classes) {
+                throw TensorError("cross_entropy_loss: target class index out of range");
+            }
+            losses[b] = -log_probs_data[b * num_classes + target_class];
+            valid_count++;
+        }
     } else if (target->dtype() == DType::kFloat32) {
         const float* target_data = target->data<float>();
         for (int64_t b = 0; b < batch_size; ++b) {
@@ -2409,7 +2436,7 @@ TensorPtr layer_norm(const TensorPtr& input, const TensorPtr& weight, const Tens
             valid_count++;
         }
     } else {
-        throw TensorError("cross_entropy_loss: target must be int32 or float32");
+        throw TensorError("cross_entropy_loss: target must be int32, int64, or float32");
     }
 
     TensorPtr result;
@@ -2427,7 +2454,7 @@ TensorPtr layer_norm(const TensorPtr& input, const TensorPtr& weight, const Tens
         throw TensorError("cross_entropy_loss: invalid reduction '" + reduction + "'");
     }
 
-    if (input->requires_grad()) {
+    if (autograd_active() && input->requires_grad()) {
         result->set_requires_grad(true);
         
         auto backward_fn = std::make_shared<CrossEntropyLossBackward>(input, target, reduction);
@@ -2492,7 +2519,7 @@ TensorPtr reshape(const TensorPtr& tensor, const std::vector<int64_t>& shape) {
     // Tensor::reshape already registers the backward edge in the new engine.
     // Re-registering it here would accumulate the same gradient twice.
     #ifndef USE_NEW_AUTOGRAD_ENGINE
-    if (tensor->requires_grad()) {
+    if (autograd_active() && tensor->requires_grad()) {
         result->set_requires_grad(true);
         result->set_grad_fn([tensor, original_shape = tensor->shape()](const TensorPtr& grad_output) -> std::vector<TensorPtr> {
             // [Translated comment removed - see documentation]
@@ -2620,7 +2647,7 @@ TensorPtr sum(const TensorPtr& tensor, int dim, bool keepdim) {
             }
         }
         
-        if (tensor->requires_grad()) {
+        if (autograd_active() && tensor->requires_grad()) {
             result->set_requires_grad(true);
             
             auto backward_fn = std::make_shared<SumBackward>(tensor->shape(), dim, keepdim);
@@ -2678,7 +2705,7 @@ TensorPtr sum(const TensorPtr& tensor, int dim, bool keepdim) {
 
     auto result = full(result_shape.empty() ? std::vector<int64_t>{1} : result_shape, sum_val);
 
-    if (tensor->requires_grad()) {
+    if (autograd_active() && tensor->requires_grad()) {
         result->set_requires_grad(true);
 
         auto backward_fn = std::make_shared<SumBackward>(tensor->shape(), dim, keepdim);
@@ -2778,76 +2805,76 @@ TensorPtr create_causal_mask(int seq_len, DType dtype, Device device) {
 }
 
 TensorPtr apply_mask(const TensorPtr& input, const TensorPtr& mask, float mask_value) {
+    if (!input || !mask) {
+        throw TensorError("apply_mask: null input or mask");
+    }
+    if (input->dtype() != kFloat32 || mask->dtype() != kFloat32) {
+        throw TensorError("apply_mask: expected kFloat32 input and mask");
+    }
 
-    auto result = input->clone();
+    auto result = zeros(input->shape(), input->dtype(), input->device());
     const float* input_data = input->data<float>();
     const float* mask_data = mask->data<float>();
     float* result_data = result->data<float>();
 
     if (input->shape() == mask->shape()) {
-        for (int64_t i = 0; i < input->numel(); ++i) {
-            bool keep = mask_data[i] > 0.5f;
+        const int64_t n = input->numel();
+        for (int64_t i = 0; i < n; ++i) {
+            const bool keep = mask_data[i] > 0.5f;
             result_data[i] = keep ? input_data[i] : mask_value;
         }
     } else if (input->ndim() == 3 && mask->ndim() == 2) {
         const auto& input_shape = input->shape();
-        int64_t batch = input_shape[0];
-        int64_t seq_len = input_shape[1];
+        const auto& mask_shape = mask->shape();
+        if (mask_shape[0] != input_shape[1] || mask_shape[1] != input_shape[2]) {
+            throw TensorError("apply_mask: 2D mask shape must match last two dims of 3D input");
+        }
+        const int64_t batch = input_shape[0];
+        const int64_t rows = input_shape[1];
+        const int64_t cols = input_shape[2];
+        const int64_t plane = rows * cols;
         for (int64_t b = 0; b < batch; ++b) {
-            for (int64_t i = 0; i < seq_len; ++i) {
-                for (int64_t j = 0; j < seq_len; ++j) {
-                    int64_t input_idx = b * seq_len * seq_len + i * seq_len + j;
-                    int64_t mask_idx = i * seq_len + j;
-                    bool keep = mask_data[mask_idx] > 0.5f;
-                    result_data[input_idx] = keep ? input_data[input_idx] : mask_value;
-                }
+            const float* in_b = input_data + b * plane;
+            float* out_b = result_data + b * plane;
+            for (int64_t idx = 0; idx < plane; ++idx) {
+                const bool keep = mask_data[idx] > 0.5f;
+                out_b[idx] = keep ? in_b[idx] : mask_value;
             }
         }
     } else if (input->ndim() == 4 && mask->ndim() == 2) {
         const auto& input_shape = input->shape();
-        int64_t batch = input_shape[0];
-        int64_t heads = input_shape[1];
-        int64_t seq_len = input_shape[2];
-        for (int64_t b = 0; b < batch; ++b) {
-            for (int64_t h = 0; h < heads; ++h) {
-                for (int64_t i = 0; i < seq_len; ++i) {
-                    for (int64_t j = 0; j < seq_len; ++j) {
-                        int64_t input_idx = b * heads * seq_len * seq_len +
-                                           h * seq_len * seq_len +
-                                           i * seq_len + j;
-                        int64_t mask_idx = i * seq_len + j;
-                        bool keep = mask_data[mask_idx] > 0.5f;
-                        result_data[input_idx] = keep ? input_data[input_idx] : mask_value;
-                    }
-                }
-            }
+        const auto& mask_shape = mask->shape();
+        if (mask_shape[0] != input_shape[2] || mask_shape[1] != input_shape[3]) {
+            throw TensorError("apply_mask: 2D mask shape must match last two dims of 4D input");
         }
-    } else if (input->ndim() == 2 && mask->ndim() == 2) {
-        for (int64_t i = 0; i < input->numel(); ++i) {
-            bool keep = mask_data[i] > 0.5f;
-            result_data[i] = keep ? input_data[i] : mask_value;
+        const int64_t outer = input_shape[0] * input_shape[1];
+        const int64_t rows = input_shape[2];
+        const int64_t cols = input_shape[3];
+        const int64_t plane = rows * cols;
+        for (int64_t bh = 0; bh < outer; ++bh) {
+            const float* in_bh = input_data + bh * plane;
+            float* out_bh = result_data + bh * plane;
+            for (int64_t idx = 0; idx < plane; ++idx) {
+                const bool keep = mask_data[idx] > 0.5f;
+                out_bh[idx] = keep ? in_bh[idx] : mask_value;
+            }
         }
     } else {
         throw TensorError("apply_mask: unsupported shape combination");
     }
 
-    if (input->requires_grad()) {
+    if (autograd_active() && input->requires_grad()) {
         result->set_requires_grad(true);
+        auto backward_fn = std::make_shared<ApplyMaskBackward>(input, mask);
         #ifdef USE_NEW_AUTOGRAD_ENGINE
-        auto backward_fn = std::make_shared<ApplyMaskBackward>(input);
         register_backward(result, {input}, backward_fn);
         #else
-        result->set_grad_fn([input](const TensorPtr& grad_output) -> std::vector<TensorPtr> {
-            auto grad_input = zeros(input->shape(), input->dtype(), input->device());
-            const float* grad_out_data = grad_output->data<float>();
-            float* grad_in_data = grad_input->data<float>();
-            for (int64_t i = 0; i < input->numel(); ++i) {
-                grad_in_data[i] = grad_out_data[i];
-            }
+        result->set_grad_fn([backward_fn, input](const TensorPtr& grad_output) -> std::vector<TensorPtr> {
+            auto grads = backward_fn->apply(grad_output);
             if (input->requires_grad()) {
-                accumulate_gradient(input, grad_input);
+                accumulate_gradient(input, grads[0]);
             }
-            return {grad_input};
+            return grads;
         });
         #endif
     }
@@ -2891,7 +2918,7 @@ TensorPtr repeat_kv_heads(const TensorPtr& kv, int repeat_factor) {
         }
     }
     
-    if (kv->requires_grad()) {
+    if (autograd_active() && kv->requires_grad()) {
         result->set_requires_grad(true);
         #ifdef USE_NEW_AUTOGRAD_ENGINE
         auto backward_fn = std::make_shared<RepeatKVHeadsBackward>(repeat_factor);
@@ -3013,7 +3040,7 @@ TensorPtr apply_rope(const TensorPtr& x, int seq_len, int head_dim, float rope_t
         }
     }
     
-    if (x->requires_grad()) {
+    if (autograd_active() && x->requires_grad()) {
         result->set_requires_grad(true);
         #ifdef USE_NEW_AUTOGRAD_ENGINE
         auto backward_fn = std::make_shared<ApplyRoPEBackward>(seq_len, head_dim, rope_theta);
@@ -3050,7 +3077,7 @@ TensorPtr swiglu(const TensorPtr& gate, const TensorPtr& up) {
         result_data[i] = silu_gate * up_val;
     }
     
-    if (gate->requires_grad() || up->requires_grad()) {
+    if (autograd_active() && (gate->requires_grad() || up->requires_grad())) {
         result->set_requires_grad(true);
         auto backward_fn = std::make_shared<SwiGLUBackward>(gate, up);
         #ifdef USE_NEW_AUTOGRAD_ENGINE
@@ -3134,7 +3161,7 @@ TensorPtr lora_linear(const TensorPtr& input, const TensorPtr& weight,
     auto result = add(main_output, scaled_lora);
     
         // [Translated]
-    if (input->requires_grad() || lora_A->requires_grad() || lora_B->requires_grad()) {
+    if (autograd_active() && (input->requires_grad() || lora_A->requires_grad() || lora_B->requires_grad())) {
         result->set_requires_grad(true);
         
         #ifdef USE_NEW_AUTOGRAD_ENGINE
@@ -3333,7 +3360,7 @@ TensorPtr abs(const TensorPtr& tensor) {
         result_data[i] = std::abs(data[i]);
     }
     
-    if (tensor->requires_grad()) {
+    if (autograd_active() && tensor->requires_grad()) {
         result->set_requires_grad(true);
         auto backward_fn = std::make_shared<AbsBackward>(tensor);
         #ifdef USE_NEW_AUTOGRAD_ENGINE
@@ -3359,7 +3386,7 @@ TensorPtr sqrt(const TensorPtr& tensor) {
         result_data[i] = std::sqrt(data[i]);
     }
     
-    if (tensor->requires_grad()) {
+    if (autograd_active() && tensor->requires_grad()) {
         result->set_requires_grad(true);
         auto backward_fn = std::make_shared<SqrtBackward>(tensor);
         #ifdef USE_NEW_AUTOGRAD_ENGINE
@@ -3385,7 +3412,7 @@ TensorPtr exp(const TensorPtr& tensor) {
         result_data[i] = std::exp(data[i]);
     }
     
-    if (tensor->requires_grad()) {
+    if (autograd_active() && tensor->requires_grad()) {
         result->set_requires_grad(true);
         auto backward_fn = std::make_shared<ExpBackward>(result);
         #ifdef USE_NEW_AUTOGRAD_ENGINE
@@ -3411,7 +3438,7 @@ TensorPtr log(const TensorPtr& tensor) {
         result_data[i] = std::log(data[i]);
     }
     
-    if (tensor->requires_grad()) {
+    if (autograd_active() && tensor->requires_grad()) {
         result->set_requires_grad(true);
         auto backward_fn = std::make_shared<LogBackward>(tensor);
         #ifdef USE_NEW_AUTOGRAD_ENGINE
@@ -3437,7 +3464,7 @@ TensorPtr pow(const TensorPtr& tensor, float exponent) {
         result_data[i] = std::pow(data[i], exponent);
     }
     
-    if (tensor->requires_grad()) {
+    if (autograd_active() && tensor->requires_grad()) {
         result->set_requires_grad(true);
         auto backward_fn = std::make_shared<PowBackward>(tensor, exponent);
         #ifdef USE_NEW_AUTOGRAD_ENGINE
@@ -3463,8 +3490,20 @@ TensorPtr clamp(const TensorPtr& tensor, float min_val, float max_val) {
         result_data[i] = std::min(std::max(data[i], min_val), max_val);
     }
     
-    if (tensor->requires_grad()) {
+    if (autograd_active() && tensor->requires_grad()) {
         result->set_requires_grad(true);
+        auto backward_fn = std::make_shared<ClampBackward>(tensor, min_val, max_val);
+        #ifdef USE_NEW_AUTOGRAD_ENGINE
+        register_backward(result, {tensor}, backward_fn);
+        #else
+        result->set_grad_fn([backward_fn, tensor](const TensorPtr& grad_output) -> std::vector<TensorPtr> {
+            auto grads = backward_fn->apply(grad_output);
+            if (tensor->requires_grad()) {
+                accumulate_gradient(tensor, grads[0]);
+            }
+            return grads;
+        });
+        #endif
     }
     
     return result;
@@ -3478,7 +3517,25 @@ TensorPtr dropout(const TensorPtr& tensor, float p, bool training) {
         throw TensorError("dropout: p must be in [0,1)");
     }
     if (!training || p == 0.0f) {
-        return tensor->clone();
+        auto result = tensor->clone();
+        if (autograd_active() && tensor->requires_grad()) {
+            result->set_requires_grad(true);
+            auto backward_fn = std::make_shared<PassThroughBackward>();
+            #ifdef USE_NEW_AUTOGRAD_ENGINE
+            register_backward(result, {tensor}, backward_fn);
+            #else
+            result->set_grad_fn([backward_fn, tensor](const TensorPtr& grad_output) -> std::vector<TensorPtr> {
+                auto grads = backward_fn->apply(grad_output);
+                if (tensor->requires_grad()) {
+                    accumulate_gradient(tensor, grads[0]);
+                }
+                return grads;
+            });
+            #endif
+        } else {
+            result->set_requires_grad(false);
+        }
+        return result;
     }
     auto result = zeros(tensor->shape(), tensor->dtype(), tensor->device());
     auto mask = zeros(tensor->shape(), tensor->dtype(), tensor->device());
@@ -3486,14 +3543,21 @@ TensorPtr dropout(const TensorPtr& tensor, float p, bool training) {
     float* y = result->data<float>();
     float* m = mask->data<float>();
     float scale = 1.0f / (1.0f - p);
-    // 簡單可重現掩碼：以索引生成偽隨機
+    static std::atomic<uint64_t> dropout_step_counter{0};
+    const uint64_t call_id = dropout_step_counter.fetch_add(1, std::memory_order_relaxed);
+    const uint32_t base_seed = static_cast<uint32_t>(call_id * 2654435761ull + 1013904223ull);
     for (int64_t i = 0; i < tensor->numel(); ++i) {
-        uint32_t seed = static_cast<uint32_t>(i * 1664525u + 1013904223u);
-        float r = (seed & 0xFFFFFF) / static_cast<float>(0x1000000);
-        m[i] = (r > p) ? 1.0f : 0.0f;
+        uint32_t h = base_seed ^ static_cast<uint32_t>(i * 1664525u + 1013904223u);
+        h ^= h >> 16;
+        h *= 0x7feb352du;
+        h ^= h >> 15;
+        h *= 0x846ca68bu;
+        h ^= h >> 16;
+        float r = (h & 0xFFFFFFu) / static_cast<float>(0x1000000u);
+        m[i] = (r >= p) ? 1.0f : 0.0f;
         y[i] = x[i] * m[i] * scale;
     }
-    if (tensor->requires_grad()) {
+    if (autograd_active() && tensor->requires_grad()) {
         result->set_requires_grad(true);
         auto backward_fn = std::make_shared<DropoutBackward>(mask, scale);
         #ifdef USE_NEW_AUTOGRAD_ENGINE

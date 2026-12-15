@@ -10,6 +10,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -72,7 +73,9 @@ import com.nosih.today.TodayTile
 import com.nosih.ui.home.runNudgeAction
 import com.nosih.ui.theme.FastTag
 import com.nosih.ui.theme.IconBtn
+import com.nosih.ui.theme.NosihNeuralPulseDot
 import com.nosih.ui.theme.PuIcons
+import com.nosih.ui.theme.nosihPillBar
 import com.nosih.ui.theme.pu
 import com.nosih.ui.fold.FoldLayoutPolicy
 import kotlinx.coroutines.CancellationException
@@ -335,17 +338,22 @@ private fun TopBar(
         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
             Row(
                 Modifier
-                    .height(34.dp)
-                    .clip(RoundedCornerShape(17.dp))
+                    .height(36.dp)
+                    .nosihPillBar(radius = 28.dp)
                     .clickable(role = Role.Button, onClick = onModelChip)
                     .semantics { contentDescription = tr("Model: ${modelDisplayName(model)}${if (fast) ", fast mode" else ""}. Change", "모델: ${modelDisplayName(model)}${if (fast) ", 빠른 모드" else ""}. 바꾸기") }
                     .padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
+                NosihNeuralPulseDot(
+                    color = if (fast) c.accentSecondary else c.accent,
+                    size = 6.dp,
+                    active = true,
+                )
                 Text(
                     modelChipName(model),
-                    fontSize = 14.sp,
+                    fontSize = 13.5.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = c.text,
                     maxLines = 1,
@@ -374,8 +382,9 @@ private fun ProgressHeader(onStop: () -> Unit) {
         Row(
             Modifier
                 .heightIn(min = 48.dp)
-                .clip(RoundedCornerShape(10.dp))
+                .clip(RoundedCornerShape(12.dp))
                 .background(c.dangerSoft)
+                .border(1.dp, c.dangerBorder, RoundedCornerShape(12.dp))
                 .clickable(role = Role.Button, onClickLabel = tr("Stop task", "작업 중단"), onClick = onStop)
                 .padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -391,12 +400,13 @@ private fun ProgressHeader(onStop: () -> Unit) {
 @Composable
 private fun OtherRunBanner(asking: Boolean, onShow: () -> Unit) {
     val c = pu
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(20.dp)
     Row(
         Modifier
             .fillMaxWidth()
             .clip(shape)
             .background(c.liveBg)
+            .border(1.dp, c.liveBorder, shape)
             .clickable(role = Role.Button, onClick = onShow)
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,

@@ -22,6 +22,15 @@
 #include <math.h>
 #if defined(__aarch64__)
 #include <arm_neon.h>    // must be at file scope, never inside namespace ops
+#if defined(__linux__) || defined(__ANDROID__)
+#include <sys/auxv.h>
+#ifndef AT_HWCAP
+#define AT_HWCAP 16
+#endif
+#ifndef HWCAP_ASIMDDP
+#define HWCAP_ASIMDDP (1UL << 20)
+#endif
+#endif
 #elif defined(__x86_64__) || defined(__i386__)
 #include <immintrin.h>   // must be at file scope, never inside namespace ops
 #endif
@@ -199,31 +208,63 @@ inline int32_t q8_dot_avx2(const int8_t* a, const int8_t* b) {
 #endif
 
 #if defined(__aarch64__)
-// ARM64 NEON / ARMv8.2+ SDOT exact signed int8xint8 -> int32 32-element block dot product.
-// Handles full [-128, 127] range without int16 saturation overflow.
-inline int32_t q8_dot_neon(const int8_t* a, const int8_t* b) {
+// Runtime ARM64 DOTPROD detection via Linux/Android getauxval(AT_HWCAP) so
+// baseline -march=armv8-a binaries avoid SIGILL on ARMv8.0-A CPUs while still
+// accelerating with SDOT on ARMv8.2+ CPUs.
+inline bool arm64_has_dotprod() {
+    static const bool supported = []() -> bool {
+#if defined(__ARM_FEATURE_DOTPROD)
+        return true;
+#elif defined(__linux__) || defined(__ANDROID__)
+        return (getauxval(AT_HWCAP) & HWCAP_ASIMDDP) != 0;
+#else
+        return false;
+#endif
+    }();
+    return supported;
+}
+
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((target("dotprod")))
+inline int32_t q8_dot_neon_dotprod(const int8_t* a, const int8_t* b) {
     const int8x16_t va0 = vld1q_s8(a);
     const int8x16_t va1 = vld1q_s8(a + 16);
     const int8x16_t vb0 = vld1q_s8(b);
     const int8x16_t vb1 = vld1q_s8(b + 16);
-#if defined(__ARM_FEATURE_DOTPROD)
-    int32x4_t acc0 = vdotq_s32(vdupq_n_s32(0), va0, vb0);
-    int32x4_t acc1 = vdotq_s32(vdupq_n_s32(0), va1, vb1);
+    const int32x4_t acc0 = vdotq_s32(vdupq_n_s32(0), va0, vb0);
+    const int32x4_t acc1 = vdotq_s32(vdupq_n_s32(0), va1, vb1);
     return vaddvq_s32(vaddq_s32(acc0, acc1));
-#else
+}
+#endif
+
+// Baseline ARMv8.0-A NEON widening dot product: exact for full [-128, 127] int8 range.
+inline int32_t q8_dot_neon_baseline(const int8_t* a, const int8_t* b) {
+    const int8x16_t va0 = vld1q_s8(a);
+    const int8x16_t va1 = vld1q_s8(a + 16);
+    const int8x16_t vb0 = vld1q_s8(b);
+    const int8x16_t vb1 = vld1q_s8(b + 16);
     const int32x4_t s0 = vpaddlq_s16(vmull_s8(vget_low_s8(va0), vget_low_s8(vb0)));
     const int32x4_t s1 = vpaddlq_s16(vmull_s8(vget_high_s8(va0), vget_high_s8(vb0)));
     const int32x4_t s2 = vpaddlq_s16(vmull_s8(vget_low_s8(va1), vget_low_s8(vb1)));
     const int32x4_t s3 = vpaddlq_s16(vmull_s8(vget_high_s8(va1), vget_high_s8(vb1)));
     return vaddvq_s32(vaddq_s32(vaddq_s32(s0, s1), vaddq_s32(s2, s3)));
+}
+
+// Runtime-dispatched ARM64 NEON / SDOT 32-element block dot product.
+inline int32_t q8_dot_neon(const int8_t* a, const int8_t* b) {
+#if defined(__GNUC__) || defined(__clang__)
+    if (arm64_has_dotprod()) {
+        return q8_dot_neon_dotprod(a, b);
+    }
 #endif
+    return q8_dot_neon_baseline(a, b);
 }
 #endif
 
 inline int vec_dot_q8_0_q8_0_isa() {
 #if defined(__aarch64__)
-#if defined(__ARM_FEATURE_DOTPROD)
-    return 2;  // ARM64 SDOT
+#if defined(__GNUC__) || defined(__clang__)
+    return arm64_has_dotprod() ? 2 : 3;  // 2 = ARM64 SDOT, 3 = ARM64 NEON widening
 #else
     return 3;  // ARM64 NEON widening
 #endif

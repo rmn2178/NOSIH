@@ -105,7 +105,7 @@ internal object SettingsSearchIndex {
         pageItem(SettingsPage.UsageLimits, SettingsFocusKey.WORKSPACE_LIMIT, R.string.settings_workspace_size_limit, listOf(PREFERENCES, R.string.settings_during_work, R.string.settings_usage_limits)),
         pageItem(SettingsPage.UsageLimits, SettingsFocusKey.TOKEN_BUDGET, R.string.settings_task_token_budget, listOf(PREFERENCES, R.string.settings_during_work, R.string.settings_usage_limits)),
         pageItem(SettingsPage.UsageLimits, SettingsFocusKey.SHOW_TASK_COST, R.string.settings_show_task_cost, listOf(PREFERENCES, R.string.settings_during_work, R.string.settings_usage_limits)),
-        pageItem(SettingsPage.DuringWork, SettingsFocusKey.EXTERNAL_SCHEDULE, R.string.settings_external_schedule, listOf(PREFERENCES, R.string.settings_during_work)),
+        pageItem(SettingsPage.DuringWork, SettingsFocusKey.EXTERNAL_SCHEDULE, R.string.settings_external_schedule, listOf(PREFERENCES, R.string.settings_during_work), SettingsRequirement.ExternalSchedule),
 
         SettingsSearchEntry("capsule", Page(SettingsPage.Capsule), R.string.capsule_settings_title, listOf(PREFERENCES)),
         pageItem(SettingsPage.Capsule, SettingsFocusKey.CAPSULE_IDLE_OPACITY, R.string.capsule_idle_opacity, listOf(PREFERENCES, R.string.capsule_settings_title)),

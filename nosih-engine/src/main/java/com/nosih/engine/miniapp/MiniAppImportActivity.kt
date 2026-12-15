@@ -2,6 +2,8 @@ package com.nosih.engine.miniapp
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Process
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -60,16 +62,40 @@ class MiniAppImportActivity : ComponentActivity() {
         super.onDestroy()
     }
 
-    /** 「打开方式」给的 data，或「分享」给的 EXTRA_STREAM。 */
-    private fun incoming(intent: Intent): Uri? = when (intent.action) {
-        Intent.ACTION_VIEW -> intent.data
-        Intent.ACTION_SEND -> if (Build.VERSION.SDK_INT >= 33) {
-            intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+    /** 「打开方式」给的 data/clipData，或「分享」给的 EXTRA_STREAM/clipData；只收经 [MiniAppTransfer.acceptsUri] 校验的外部 content:// 地址。 */
+    private fun incoming(intent: Intent): Uri? {
+        val stream = if (intent.action == Intent.ACTION_SEND) {
+            if (Build.VERSION.SDK_INT >= 33) {
+                intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                intent.getParcelableExtra(Intent.EXTRA_STREAM)
+            }
         } else {
-            @Suppress("DEPRECATION")
-            intent.getParcelableExtra(Intent.EXTRA_STREAM)
+            null
         }
-        else -> intent.data
+        val clipUri = intent.clipData?.let { clip ->
+            (0 until clip.itemCount).firstNotNullOfOrNull { clip.getItemAt(it)?.uri }
+        }
+        val candidate = when (intent.action) {
+            Intent.ACTION_SEND -> stream ?: clipUri ?: intent.data
+            else -> intent.data ?: clipUri
+        } ?: return null
+        if (!MiniAppTransfer.acceptsUri(candidate.scheme, candidate.authority, packageName)) return null
+        val hasGrant = (intent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0 ||
+            checkUriPermission(
+                candidate,
+                Process.myPid(),
+                Process.myUid(),
+                Intent.FLAG_GRANT_READ_URI_PERMISSION,
+            ) == PackageManager.PERMISSION_GRANTED
+        if (hasGrant) return candidate
+        // Allow legitimately shared readable external content:// providers even when a share sheet omits FLAG_GRANT_READ_URI_PERMISSION,
+        // while refusing URIs backed by our own persisted SAF permissions.
+        val isPersisted = runCatching {
+            contentResolver.persistedUriPermissions.any { it.uri == candidate }
+        }.getOrDefault(false)
+        return if (!isPersisted) candidate else null
     }
 
     companion object {

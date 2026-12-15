@@ -65,7 +65,7 @@
 
 #if defined(__aarch64__)
 #include <arm_neon.h>
-#if defined(__linux__)
+#if defined(__linux__) || defined(__ANDROID__)
 #include <sys/auxv.h>
 #ifndef AT_HWCAP
 #define AT_HWCAP 16
@@ -129,6 +129,8 @@ struct NativeSession {
     // so trainer must be declared after model.
     std::unique_ptr<ops::AutoModelForCausalLM> model;
     std::unique_ptr<ops::AutoTrainer> trainer;
+    ops::AutoTrainerConfig trainer_config;
+    bool has_trainer_config = false;
     std::unique_ptr<ops::energy::PowerMonitor> power_monitor;
     std::unique_ptr<ops::Tokenizer> tokenizer;
 };
@@ -168,27 +170,33 @@ private:
     T ref_;
 };
 
-class ScopedUtfChars {
+class ScopedStringChars {
 public:
-    ScopedUtfChars(JNIEnv* env, jstring str) : env_(env), str_(str), chars_(nullptr) {
+    ScopedStringChars(JNIEnv* env, jstring str)
+        : env_(env), str_(str), chars_(nullptr), length_(0) {
         if (env_ != nullptr && str_ != nullptr) {
-            chars_ = env_->GetStringUTFChars(str_, nullptr);
+            length_ = env_->GetStringLength(str_);
+            if (!env_->ExceptionCheck() && length_ > 0) {
+                chars_ = env_->GetStringChars(str_, nullptr);
+            }
         }
     }
-    ~ScopedUtfChars() {
+    ~ScopedStringChars() {
         if (env_ != nullptr && str_ != nullptr && chars_ != nullptr) {
-            env_->ReleaseStringUTFChars(str_, chars_);
+            env_->ReleaseStringChars(str_, chars_);
         }
     }
-    ScopedUtfChars(const ScopedUtfChars&) = delete;
-    ScopedUtfChars& operator=(const ScopedUtfChars&) = delete;
+    ScopedStringChars(const ScopedStringChars&) = delete;
+    ScopedStringChars& operator=(const ScopedStringChars&) = delete;
 
-    const char* c_str() const noexcept { return chars_; }
+    const jchar* data() const noexcept { return chars_; }
+    jsize length() const noexcept { return length_; }
 
 private:
     JNIEnv* env_;
     jstring str_;
-    const char* chars_;
+    const jchar* chars_;
+    jsize length_;
 };
 
 class ScopedGraphCleaner {
@@ -219,15 +227,148 @@ void throw_illegal_argument(JNIEnv* env, const std::string& message) {
     throw_java(env, "java/lang/IllegalArgumentException", message);
 }
 
+void append_utf8_codepoint(std::string& out, uint32_t cp) {
+    if (cp <= 0x7Fu) {
+        out.push_back(static_cast<char>(cp));
+    } else if (cp <= 0x7FFu) {
+        out.push_back(static_cast<char>(0xC0u | (cp >> 6)));
+        out.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
+    } else if (cp <= 0xFFFFu) {
+        out.push_back(static_cast<char>(0xE0u | (cp >> 12)));
+        out.push_back(static_cast<char>(0x80u | ((cp >> 6) & 0x3Fu)));
+        out.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
+    } else if (cp <= 0x10FFFFu) {
+        out.push_back(static_cast<char>(0xF0u | (cp >> 18)));
+        out.push_back(static_cast<char>(0x80u | ((cp >> 12) & 0x3Fu)));
+        out.push_back(static_cast<char>(0x80u | ((cp >> 6) & 0x3Fu)));
+        out.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
+    } else {
+        out.push_back(static_cast<char>(0xEF));
+        out.push_back(static_cast<char>(0xBF));
+        out.push_back(static_cast<char>(0xBD));
+    }
+}
+
+std::string utf16_to_utf8(const jchar* chars, jsize length) {
+    if (chars == nullptr || length <= 0) {
+        return {};
+    }
+    std::string out;
+    out.reserve(static_cast<size_t>(length));
+    for (jsize i = 0; i < length; ++i) {
+        uint32_t cp = static_cast<uint32_t>(chars[i]);
+        if (cp >= 0xD800u && cp <= 0xDBFFu) {
+            if (i + 1 < length) {
+                const uint32_t low = static_cast<uint32_t>(chars[i + 1]);
+                if (low >= 0xDC00u && low <= 0xDFFFu) {
+                    cp = 0x10000u + (((cp - 0xD800u) << 10) | (low - 0xDC00u));
+                    ++i;
+                } else {
+                    cp = 0xFFFDu;
+                }
+            } else {
+                cp = 0xFFFDu;
+            }
+        } else if (cp >= 0xDC00u && cp <= 0xDFFFu) {
+            cp = 0xFFFDu;
+        }
+        append_utf8_codepoint(out, cp);
+    }
+    return out;
+}
+
+jstring utf8_to_jstring(JNIEnv* env, const std::string& utf8) {
+    if (env == nullptr) {
+        return nullptr;
+    }
+    std::vector<jchar> utf16;
+    utf16.reserve(utf8.size());
+    const size_t n = utf8.size();
+    size_t i = 0;
+    while (i < n) {
+        const uint8_t b0 = static_cast<uint8_t>(utf8[i]);
+        if (b0 < 0x80u) {
+            utf16.push_back(static_cast<jchar>(b0));
+            ++i;
+            continue;
+        }
+        if (b0 >= 0xC2u && b0 <= 0xDFu) {
+            if (i + 1 < n) {
+                const uint8_t b1 = static_cast<uint8_t>(utf8[i + 1]);
+                if ((b1 & 0xC0u) == 0x80u) {
+                    const uint32_t cp = ((static_cast<uint32_t>(b0 & 0x1Fu)) << 6) |
+                                        static_cast<uint32_t>(b1 & 0x3Fu);
+                    utf16.push_back(static_cast<jchar>(cp));
+                    i += 2;
+                    continue;
+                }
+            }
+            utf16.push_back(static_cast<jchar>(0xFFFDu));
+            ++i;
+            continue;
+        }
+        if (b0 >= 0xE0u && b0 <= 0xEFu) {
+            if (i + 2 < n) {
+                const uint8_t b1 = static_cast<uint8_t>(utf8[i + 1]);
+                const uint8_t b2 = static_cast<uint8_t>(utf8[i + 2]);
+                if ((b1 & 0xC0u) == 0x80u && (b2 & 0xC0u) == 0x80u) {
+                    const uint32_t cp = ((static_cast<uint32_t>(b0 & 0x0Fu)) << 12) |
+                                        ((static_cast<uint32_t>(b1 & 0x3Fu)) << 6) |
+                                        static_cast<uint32_t>(b2 & 0x3Fu);
+                    if (cp >= 0x800u && !(cp >= 0xD800u && cp <= 0xDFFFu)) {
+                        utf16.push_back(static_cast<jchar>(cp));
+                        i += 3;
+                        continue;
+                    }
+                }
+            }
+            utf16.push_back(static_cast<jchar>(0xFFFDu));
+            ++i;
+            continue;
+        }
+        if (b0 >= 0xF0u && b0 <= 0xF4u) {
+            if (i + 3 < n) {
+                const uint8_t b1 = static_cast<uint8_t>(utf8[i + 1]);
+                const uint8_t b2 = static_cast<uint8_t>(utf8[i + 2]);
+                const uint8_t b3 = static_cast<uint8_t>(utf8[i + 3]);
+                if ((b1 & 0xC0u) == 0x80u && (b2 & 0xC0u) == 0x80u && (b3 & 0xC0u) == 0x80u) {
+                    const uint32_t cp = ((static_cast<uint32_t>(b0 & 0x07u)) << 18) |
+                                        ((static_cast<uint32_t>(b1 & 0x3Fu)) << 12) |
+                                        ((static_cast<uint32_t>(b2 & 0x3Fu)) << 6) |
+                                        static_cast<uint32_t>(b3 & 0x3Fu);
+                    if (cp >= 0x10000u && cp <= 0x10FFFFu) {
+                        const uint32_t u = cp - 0x10000u;
+                        utf16.push_back(static_cast<jchar>(0xD800u + (u >> 10)));
+                        utf16.push_back(static_cast<jchar>(0xDC00u + (u & 0x3FFu)));
+                        i += 4;
+                        continue;
+                    }
+                }
+            }
+            utf16.push_back(static_cast<jchar>(0xFFFDu));
+            ++i;
+            continue;
+        }
+        utf16.push_back(static_cast<jchar>(0xFFFDu));
+        ++i;
+    }
+    if (utf16.size() > static_cast<size_t>(std::numeric_limits<jsize>::max())) {
+        throw std::length_error("UTF-16 string exceeds JNI jsize limit");
+    }
+    const jchar empty_char = 0;
+    return env->NewString(utf16.empty() ? &empty_char : utf16.data(),
+                          static_cast<jsize>(utf16.size()));
+}
+
 std::string to_string(JNIEnv* env, jstring value) {
     if (env == nullptr || value == nullptr) {
         return {};
     }
-    ScopedUtfChars utf(env, value);
-    if (utf.c_str() == nullptr) {
+    ScopedStringChars chars(env, value);
+    if (env->ExceptionCheck() || chars.length() <= 0 || chars.data() == nullptr) {
         return {};
     }
-    return std::string(utf.c_str());
+    return utf16_to_utf8(chars.data(), chars.length());
 }
 
 std::vector<std::string> to_string_vector(JNIEnv* env, jobjectArray values) {
@@ -874,41 +1015,88 @@ float dot_fp32_neon(const float* a, const float* b, int n) {
     return total;
 }
 
-inline int32_t q8_block_dot_neon_i32(const int8_t* wq, const int8_t* xq) {
+inline bool arm64_runtime_has_dotprod() {
+    static const bool supported = []() -> bool {
+#if defined(__ARM_FEATURE_DOTPROD)
+        return true;
+#elif defined(__linux__) || defined(__ANDROID__)
+        return (getauxval(AT_HWCAP) & HWCAP_ASIMDDP) != 0;
+#else
+        return false;
+#endif
+    }();
+    return supported;
+}
+
+#if defined(__GNUC__) || defined(__clang__)
+inline __attribute__((target("dotprod"), always_inline))
+int32_t dot_q8_0_block_dotprod(const int8_t* wq, const int8_t* xq) {
     const int8x16_t w0 = vld1q_s8(wq);
     const int8x16_t w1 = vld1q_s8(wq + 16);
     const int8x16_t x0 = vld1q_s8(xq);
     const int8x16_t x1 = vld1q_s8(xq + 16);
-#if defined(__ARM_FEATURE_DOTPROD)
-    int32x4_t acc0 = vdotq_s32(vdupq_n_s32(0), w0, x0);
-    int32x4_t acc1 = vdotq_s32(vdupq_n_s32(0), w1, x1);
+    const int32x4_t acc0 = vdotq_s32(vdupq_n_s32(0), w0, x0);
+    const int32x4_t acc1 = vdotq_s32(vdupq_n_s32(0), w1, x1);
     return vaddvq_s32(vaddq_s32(acc0, acc1));
-#else
-    // Widen each 8-lane product to int32 before adding so even (-128)*(-128) never overflows int16.
-    const int32x4_t s0 = vpaddlq_s16(vmull_s8(vget_low_s8(w0), vget_low_s8(x0)));
-    const int32x4_t s1 = vpaddlq_s16(vmull_s8(vget_high_s8(w0), vget_high_s8(x0)));
-    const int32x4_t s2 = vpaddlq_s16(vmull_s8(vget_low_s8(w1), vget_low_s8(x1)));
-    const int32x4_t s3 = vpaddlq_s16(vmull_s8(vget_high_s8(w1), vget_high_s8(x1)));
-    return vaddvq_s32(vaddq_s32(vaddq_s32(s0, s1), vaddq_s32(s2, s3)));
-#endif
 }
 
-float dot_q8_0_neon(const BlockQ8_0* w_row, const BlockQ8_0* x_blocks, int num_blocks) {
+__attribute__((target("dotprod")))
+float dot_q8_0_neon_dotprod(const BlockQ8_0* w_row, const BlockQ8_0* x_blocks, int num_blocks) {
     float total0 = 0.0f;
     float total1 = 0.0f;
     int b = 0;
     for (; b + 1 < num_blocks; b += 2) {
-        const int32_t sum0 = q8_block_dot_neon_i32(w_row[b].qs, x_blocks[b].qs);
-        const int32_t sum1 = q8_block_dot_neon_i32(w_row[b + 1].qs, x_blocks[b + 1].qs);
+        const int32_t sum0 = dot_q8_0_block_dotprod(w_row[b].qs, x_blocks[b].qs);
+        const int32_t sum1 = dot_q8_0_block_dotprod(w_row[b + 1].qs, x_blocks[b + 1].qs);
         total0 += static_cast<float>(sum0) * (w_row[b].scale * x_blocks[b].scale);
         total1 += static_cast<float>(sum1) * (w_row[b + 1].scale * x_blocks[b + 1].scale);
     }
     float total = total0 + total1;
     for (; b < num_blocks; ++b) {
-        const int32_t block_sum = q8_block_dot_neon_i32(w_row[b].qs, x_blocks[b].qs);
+        const int32_t block_sum = dot_q8_0_block_dotprod(w_row[b].qs, x_blocks[b].qs);
         total += static_cast<float>(block_sum) * (w_row[b].scale * x_blocks[b].scale);
     }
     return total;
+}
+#endif
+
+float dot_q8_0_neon_baseline(const BlockQ8_0* w_row, const BlockQ8_0* x_blocks, int num_blocks) {
+    auto block_dot = [](const int8_t* wq, const int8_t* xq) -> int32_t {
+        const int8x16_t w0 = vld1q_s8(wq);
+        const int8x16_t w1 = vld1q_s8(wq + 16);
+        const int8x16_t x0 = vld1q_s8(xq);
+        const int8x16_t x1 = vld1q_s8(xq + 16);
+        // Widen each 8-lane product to int32 before adding so even (-128)*(-128) never overflows int16.
+        const int32x4_t s0 = vpaddlq_s16(vmull_s8(vget_low_s8(w0), vget_low_s8(x0)));
+        const int32x4_t s1 = vpaddlq_s16(vmull_s8(vget_high_s8(w0), vget_high_s8(x0)));
+        const int32x4_t s2 = vpaddlq_s16(vmull_s8(vget_low_s8(w1), vget_low_s8(x1)));
+        const int32x4_t s3 = vpaddlq_s16(vmull_s8(vget_high_s8(w1), vget_high_s8(x1)));
+        return vaddvq_s32(vaddq_s32(vaddq_s32(s0, s1), vaddq_s32(s2, s3)));
+    };
+    float total0 = 0.0f;
+    float total1 = 0.0f;
+    int b = 0;
+    for (; b + 1 < num_blocks; b += 2) {
+        const int32_t sum0 = block_dot(w_row[b].qs, x_blocks[b].qs);
+        const int32_t sum1 = block_dot(w_row[b + 1].qs, x_blocks[b + 1].qs);
+        total0 += static_cast<float>(sum0) * (w_row[b].scale * x_blocks[b].scale);
+        total1 += static_cast<float>(sum1) * (w_row[b + 1].scale * x_blocks[b + 1].scale);
+    }
+    float total = total0 + total1;
+    for (; b < num_blocks; ++b) {
+        const int32_t block_sum = block_dot(w_row[b].qs, x_blocks[b].qs);
+        total += static_cast<float>(block_sum) * (w_row[b].scale * x_blocks[b].scale);
+    }
+    return total;
+}
+
+float dot_q8_0_neon(const BlockQ8_0* w_row, const BlockQ8_0* x_blocks, int num_blocks) {
+#if defined(__GNUC__) || defined(__clang__)
+    if (arm64_runtime_has_dotprod()) {
+        return dot_q8_0_neon_dotprod(w_row, x_blocks, num_blocks);
+    }
+#endif
+    return dot_q8_0_neon_baseline(w_row, x_blocks, num_blocks);
 }
 #endif
 
@@ -974,7 +1162,8 @@ Java_com_nosih_mft_NosihFineTuner_nativeBuildInfo(JNIEnv* env, jclass) {
     if (env == nullptr) {
         return nullptr;
     }
-    return env->NewStringUTF(
+    return utf8_to_jstring(
+        env,
         "NosihFineTuner Android SDK JNI (C++17): AutoModel + AutoTrainer + PowerMonitor + NativeGenerate + NSL1 Reload + iQOO16-SM8975-Oryon + ARMv9-SIMD + CoreAffinity");
 }
 
@@ -1158,6 +1347,8 @@ Java_com_nosih_mft_NosihFineTuner_nativeCreateTrainer(
         config.weight_decay = weight_decay;
         config.max_grad_norm = max_grad_norm;
         config.ignore_index = ignore_index;
+        session->trainer_config = config;
+        session->has_trainer_config = true;
         session->trainer = std::make_unique<ops::AutoTrainer>(*session->model, config);
     });
 }
@@ -1410,6 +1601,13 @@ Java_com_nosih_mft_NosihFineTuner_nativeLoadTrainableCheckpoint(
             }
             target->zero_grad();
         }
+        if (session->trainer) {
+            if (session->has_trainer_config) {
+                session->trainer = std::make_unique<ops::AutoTrainer>(*session->model, session->trainer_config);
+            } else {
+                session->trainer.reset();
+            }
+        }
         return static_cast<jint>(count);
     }, static_cast<jint>(0));
 }
@@ -1629,7 +1827,7 @@ Java_com_nosih_mft_NosihFineTuner_nativeDetokenize(
         }
         std::vector<int> ids(raw.begin(), raw.end());
         const std::string decoded = session->tokenizer->decode(ids);
-        return env->NewStringUTF(decoded.c_str());
+        return utf8_to_jstring(env, decoded);
     }, static_cast<jstring>(nullptr));
 }
 
@@ -1870,7 +2068,7 @@ Java_com_nosih_mft_NosihFineTuner_nativeProbeNativeCpuFeatures(JNIEnv* env, jcla
             << "}";
 
         const std::string json = oss.str();
-        return env->NewStringUTF(json.c_str());
+        return utf8_to_jstring(env, json);
     } catch (const std::exception& e) {
         throw_illegal_state(env, e.what());
         return nullptr;
@@ -2069,7 +2267,7 @@ Java_com_nosih_mft_NosihFineTuner_nativeRunSimdGemmMicrobench(
 #elif defined(__ARM_FEATURE_DOTPROD)
             simd_backend = "ARM64-NEON-FP16-DotProd";
 #else
-            simd_backend = "ARM64-NEON";
+            simd_backend = arm64_runtime_has_dotprod() ? "ARM64-NEON-DotProd" : "ARM64-NEON";
 #endif
 #elif (defined(__x86_64__) || defined(_M_X64)) && (defined(__GNUC__) || defined(__clang__))
             simd_backend = use_avx2 ? "x86_64-AVX2-FMA" : "Portable-SIMD";
@@ -2128,7 +2326,7 @@ Java_com_nosih_mft_NosihFineTuner_nativeRunSimdGemmMicrobench(
             << "}";
 
         const std::string json = oss.str();
-        return env->NewStringUTF(json.c_str());
+        return utf8_to_jstring(env, json);
     } catch (const std::invalid_argument& e) {
         throw_illegal_argument(env, e.what());
         return nullptr;

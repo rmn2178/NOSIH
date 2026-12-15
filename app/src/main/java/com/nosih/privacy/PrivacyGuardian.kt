@@ -260,6 +260,19 @@ class PrivacyGuardian(
         }
     }
 
+    /** Executes [block] atomically inside a single SQLite write transaction (rolls back on any exception). */
+    fun <T> runInTransaction(block: () -> T): T = synchronized(dbWriteLock) {
+        val db = dbHelper.writable
+        db.beginTransaction()
+        try {
+            val result = block()
+            db.setTransactionSuccessful()
+            result
+        } finally {
+            db.endTransaction()
+        }
+    }
+
     fun isAllowedForReadContext(packageName: String): Boolean {
         if (_allSensorsAndAgentsPaused.value) return false
         val clean = packageName.trim()

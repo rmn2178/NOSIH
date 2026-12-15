@@ -49,6 +49,10 @@
 -keep class com.k2fsa.sherpa.onnx.** { *; }
 -keep class com.google.mlkit.vision.common.InputImage { *; }
 -keep class com.google.mlkit.vision.text.** { *; }
+-keep class com.google.android.gms.tasks.Task { *; }
+-keep interface com.google.android.gms.tasks.OnSuccessListener { *; }
+-keep interface com.google.android.gms.tasks.OnFailureListener { *; }
+-keep interface com.google.android.gms.tasks.OnCanceledListener { *; }
 
 # Map tiles (osmdroid).
 -keep class org.osmdroid.** { *; }

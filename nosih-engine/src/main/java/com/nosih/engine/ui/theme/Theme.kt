@@ -165,7 +165,7 @@ private fun scheme(c: MikaColors): ColorScheme {
         surfaceContainerLowest = c.surface, surfaceContainerLow = c.surface, surfaceContainer = c.surface,
         surfaceContainerHigh = c.surface, surfaceContainerHighest = c.surface, surfaceTint = c.surface,
         outline = c.ink3, outlineVariant = c.hair,
-        // 出错色上的字不跟着强调色变(深色石墨的强调色上是深色字)
-        error = c.bad, onError = Color.White,
+        // 出错色上的字保证 WCAG AA 对比度(深色模式下浅红底配深墨字,浅色模式下深红底配白字)
+        error = c.bad, onError = if (c.isDark) Color(0xFF1C0508) else Color.White,
     )
 }

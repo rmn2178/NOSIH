@@ -1,9 +1,0 @@
-[package]
-name = "nosih-common"
-version = "0.1.0"
-edition = "2021"
-description = "Zero-dependency Rust 2021 common utilities for NOSIH audit and E2E verification"
-
-[lib]
-name = "nosih_common"
-path = "src/lib.rs"

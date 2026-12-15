@@ -97,7 +97,23 @@ class LegacySseMcpEndpoint private constructor(
 
     companion object {
         const val PROTOCOL_VERSION = "2024-11-05"
+        const val MAX_SSE_EVENT_BYTES = 4 * 1024 * 1024
         private val JSON_MEDIA = "application/json".toMediaType()
+
+        internal fun readLineLimited(source: okio.BufferedSource, maxBytes: Long = MAX_SSE_EVENT_BYTES.toLong()): String? {
+            if (source.exhausted()) return null
+            val nl = source.indexOf('\n'.code.toByte(), 0L, maxBytes + 1)
+            if (nl >= 0) {
+                val line = source.readUtf8(nl)
+                source.skip(1)
+                return if (line.endsWith('\r')) line.dropLast(1) else line
+            }
+            if (source.request(maxBytes + 1)) {
+                throw IOException("MCP SSE line exceeds $maxBytes bytes")
+            }
+            val rem = source.readUtf8()
+            return if (rem.endsWith('\r')) rem.dropLast(1) else rem
+        }
 
         suspend fun connect(
             serverId: String,
@@ -147,7 +163,10 @@ class LegacySseMcpEndpoint private constructor(
                         .header("Content-Type", "application/json")
                         .header("Accept", "application/json, text/event-stream")
                     source().forEach { (k, v) -> if (!k.equals("Content-Type", true) && !k.equals("Accept", true)) builder.header(k, v) }
-                    return client.newBuilder().callTimeout(timeoutSec.toLong(), TimeUnit.SECONDS)
+                    return client.newBuilder()
+                        .followRedirects(false)
+                        .followSslRedirects(false)
+                        .callTimeout(timeoutSec.toLong(), TimeUnit.SECONDS)
                         .readTimeout(timeoutSec.toLong(), TimeUnit.SECONDS).build()
                         .newCall(builder.post(text.toRequestBody(JSON_MEDIA)).build()).await(timeoutSec)
                 }
@@ -246,14 +265,19 @@ class LegacySseMcpEndpoint private constructor(
             }
             try {
                 while (true) {
-                    val line = source.readUtf8Line() ?: break
+                    val line = readLineLimited(source) ?: break
                     when {
                         line.isEmpty() -> dispatch()
                         line.startsWith(":") -> Unit
                         line.startsWith("event:") -> event = line.removePrefix("event:").trim()
                         line.startsWith("data:") -> {
+                            val chunk = line.removePrefix("data:").trimStart()
+                            val extra = chunk.length + if (data.isNotEmpty()) 1 else 0
+                            if (data.length + extra > MAX_SSE_EVENT_BYTES) {
+                                throw IOException("MCP SSE event exceeds $MAX_SSE_EVENT_BYTES bytes")
+                            }
                             if (data.isNotEmpty()) data.append('\n')
-                            data.append(line.removePrefix("data:").trimStart())
+                            data.append(chunk)
                         }
                     }
                 }
@@ -270,11 +294,12 @@ class LegacySseMcpEndpoint private constructor(
             }
         }
 
-        /** endpoint 事件会给绝对或相对地址;不允许跳协议、带 userinfo 或换主机。 */
-        private fun resolveEndpoint(base: HttpUrl, payload: String): HttpUrl? {
+        /** endpoint 事件会给绝对或相对地址;必须同源(同协议、同主机、同端口)且不带 userinfo。 */
+        internal fun resolveEndpoint(base: HttpUrl, payload: String): HttpUrl? {
             val url = base.resolve(payload.trim()) ?: return null
             if (url.scheme != "http" && url.scheme != "https") return null
-            if (base.isHttps && !url.isHttps) return null
+            if (url.scheme != base.scheme) return null
+            if (url.port != base.port) return null
             if (url.username.isNotEmpty() || url.password.isNotEmpty()) return null
             if (url.host != base.host) return null
             return url

@@ -45,8 +45,7 @@ class PluginInstaller(
         try {
             val input = resolver.openInputStream(uri)
                 ?: throw PluginInstallException(PluginErrors.IO, "cannot open the selected file")
-            input.use { from -> temp.outputStream().use { from.copyTo(it) } }
-            if (temp.length() > maxBytes) throw PluginInstallException(PluginErrors.TOO_LARGE, "zip is too large")
+            input.use { from -> temp.outputStream().use { to -> copyLimited(from, to, maxBytes) } }
             installZipOrThrow(temp)
         } finally {
             temp.delete()

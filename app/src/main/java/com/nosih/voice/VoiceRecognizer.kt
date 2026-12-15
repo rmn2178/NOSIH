@@ -44,8 +44,8 @@ class VoiceRecognizer(
     /** Bumped by every start and cancel, so callbacks from an older session are ignored. */
     private var session = 0
 
-    /** Which recognizer this device offers; [VoiceEngine.Dialog] means the caller shows the system dialog. */
-    val engine: VoiceEngine by lazy { detectEngine(context) }
+    /** Which recognizer this device offers under the active NOSIH privacy mode. */
+    val engine: VoiceEngine get() = detectEngine(context)
 
     /**
      * Opens the mic. It waits [waitSeconds] for the first words and [pauseSeconds] after the last ones, however
@@ -63,20 +63,23 @@ class VoiceRecognizer(
 
     private fun begin(start: VoiceStart) {
         val engine = engine
+        if (engine == VoiceEngine.OfflineUnavailable) {
+            fail(VoiceError.OFFLINE_PACK_REQUIRED)
+            return
+        }
         if (engine == VoiceEngine.Dialog) {
-            emit(VoiceEvent.Failed(VoiceError.UNAVAILABLE))
+            fail(VoiceError.UNAVAILABLE)
             return
         }
         val id = ++session
         main.removeCallbacksAndMessages(null)
         dictation?.close()
         val r = recognizerFor(engine) ?: run {
-            emit(VoiceEvent.Start)
-            emit(VoiceEvent.Failed(VoiceError.UNAVAILABLE))
+            fail(VoiceError.UNAVAILABLE)
             return
         }
         emit(VoiceEvent.Start)
-        val preferOffline = !NosihRuntime.isReady || NosihRuntime.localOnlyMode.value
+        val preferOffline = !NosihRuntime.isReady || !NosihRuntime.privacyGuardian.isWebRetrievalAllowed()
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
@@ -164,7 +167,7 @@ class VoiceRecognizer(
             when (engine) {
                 is VoiceEngine.Service -> SpeechRecognizer.createSpeechRecognizer(context, ComponentName(engine.packageName, engine.className))
                 VoiceEngine.OnDevice -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) SpeechRecognizer.createOnDeviceSpeechRecognizer(context) else null
-                VoiceEngine.Dialog -> null
+                VoiceEngine.Dialog, VoiceEngine.OfflineUnavailable -> null
             }
         } catch (e: RuntimeException) {
             Log.w(TAG, "speech recognizer could not be created", e)
@@ -275,8 +278,8 @@ class VoiceRecognizer(
             }.getOrDefault(emptyList())
             val onDevice = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
                 runCatching { SpeechRecognizer.isOnDeviceRecognitionAvailable(context) }.getOrDefault(false)
-            val preferOffline = !NosihRuntime.isReady || NosihRuntime.localOnlyMode.value
-            return pickVoiceEngine(services, context.packageName, onDevice, preferOffline)
+            val offlineOnly = !NosihRuntime.isReady || !NosihRuntime.privacyGuardian.isWebRetrievalAllowed()
+            return pickVoiceEngine(services, context.packageName, onDevice, offlineOnly)
         }
     }
 }

@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Process
 import android.provider.Settings
 import android.telecom.TelecomManager
+import com.nosih.engine.ManifestPermissions
 import com.nosih.engine.shell.INosihShell
 
 /** Manages NOSIH's own Telecom registration and ongoing-call permission. */
@@ -20,10 +21,12 @@ internal class CallTelecomAccess(private val context: Context) {
 
     val supported: Boolean
         get() = Build.VERSION.SDK_INT >= 31 && user == 0 &&
-            context.packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY)
+            context.packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY) &&
+            ManifestPermissions.hasDeclared(context, Manifest.permission.CALL_PHONE) &&
+            ManifestPermissions.hasDeclared(context, Manifest.permission.READ_PHONE_STATE)
 
     fun hasPhonePermissions(): Boolean = listOf(Manifest.permission.READ_PHONE_STATE, Manifest.permission.CALL_PHONE)
-        .all { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
+        .all { ManifestPermissions.hasDeclared(context, it) && context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
 
     fun ready(): Boolean {
         if (!supported || !hasPhonePermissions()) return false
@@ -89,6 +92,9 @@ internal class CallTelecomAccess(private val context: Context) {
     }
 
     private fun prepareDefaultPermission(shell: INosihShell): CallText? {
+        if (!ManifestPermissions.hasDeclared(context, Manifest.permission.MANAGE_ONGOING_CALLS)) {
+            return CallMsg.DIRECT_GRANT_REJECTED()
+        }
         // In default mode Android can use the package's grant. Some builds keep the app-op
         // at default after appops set while accepting the grant through Package Manager.
         if (!packageManagePermission()) {

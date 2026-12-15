@@ -56,12 +56,15 @@ object SkinAccent {
      */
     fun tone(hue: Float, dark: Boolean): Pair<Color, Color> {
         val base = if (dark) DarkColors else LightColors
-        val floor = contrast(base.accent, base.onAccent)
-        // 从亮往暗找第一个白字够清楚的;深色下再要求比页面背景亮得够
-        var l = if (dark) 0.70f else 0.60f
+        val floor = min(contrast(base.accent, base.onAccent), 4.5)
+        // 从亮往暗找第一个前景字够清楚且和页面背景对比度 >= 3:1 的强调色
+        var l = if (dark) 0.74f else 0.60f
         while (l >= 0.15f) {
             val c = Color.hsl(hue, 0.7f, l)
-            if (contrast(c, Color.White) >= floor && contrast(c, base.bg) >= 3.0) return c to Color.White
+            if (contrast(c, base.bg) >= 3.0) {
+                val on = if (dark && contrast(c, ObsidianCanvas) >= contrast(c, Color.White)) ObsidianCanvas else Color.White
+                if (contrast(c, on) >= floor) return c to on
+            }
             l -= 0.01f
         }
         return base.accent to base.onAccent

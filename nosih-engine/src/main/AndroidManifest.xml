@@ -604,7 +604,7 @@
         <!-- 外部脚本建任务的广播入口:对外开放(无权限),由「允许外部脚本建任务」开关 + 每分钟限流 + 来源标记把关 -->
         <receiver
             android:name=".task.ExternalScheduleReceiver"
-            android:exported="true">
+            android:exported="false">
             <intent-filter>
                 <action android:name="com.nosih.engine.SCHEDULE" />
             </intent-filter>

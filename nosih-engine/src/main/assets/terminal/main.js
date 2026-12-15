@@ -11,10 +11,10 @@
     convertEol: false,
     allowProposedApi: true,
     theme: {
-      background: '#101210',
+      background: '#08090C',
       foreground: '#E8E8DF',
       cursor: '#9C8CF7',
-      selectionBackground: '#3A4A3E',
+      selectionBackground: '#1E3A4C',
       black: '#1B1B1B', red: '#CC5555', green: '#55AA55', yellow: '#CCAA55',
       blue: '#5555CC', magenta: '#AA55AA', cyan: '#55AAAA', white: '#CCCCCC',
       brightBlack: '#666666', brightRed: '#FF7777', brightGreen: '#77FF77',

@@ -154,6 +154,120 @@ class SqliteKnowledgeGraphStore(
         }
     }
 
+    /**
+     * Restores a node snapshot verbatim for backup recovery, preserving exact [strength],
+     * [summary], [sourceTag], and [updatedAtMs] without inflating strength or concatenating summaries.
+     */
+    fun restoreNodeSnapshot(
+        canonicalKey: String,
+        label: String,
+        nodeType: KgNodeType,
+        summary: String = "",
+        sourceTag: String = "user",
+        strength: Float = 1.0f,
+        updatedAtMs: Long = System.currentTimeMillis(),
+    ): Long = synchronized(writeLock) {
+        val cleanLabel = label.trim().take(120).ifEmpty { "unnamed" }
+        val key = canonicalKey.trim().ifEmpty { canonicalKey(cleanLabel, nodeType) }
+        val safeStrength = if (strength.isFinite()) strength.coerceIn(0f, 10.0f) else 1.0f
+        val safeSummary = summary.take(300)
+        val safeSource = sourceTag.trim().ifEmpty { "user" }
+        val db = dbHelper.writable
+
+        db.beginTransaction()
+        try {
+            db.rawQuery(
+                "SELECT id FROM kg_nodes WHERE canonical_key = ?",
+                arrayOf(key),
+            ).use { c ->
+                if (c.moveToFirst()) {
+                    val id = c.getLong(0)
+                    val values = ContentValues().apply {
+                        put("label", cleanLabel)
+                        put("node_type", nodeType.wire)
+                        put("summary", cipher.encryptField(safeSummary))
+                        put("strength", safeStrength)
+                        put("source_tag", safeSource)
+                        put("updated_at", updatedAtMs)
+                        put("last_recalled_at", updatedAtMs)
+                    }
+                    db.update("kg_nodes", values, "id = ?", arrayOf(id.toString()))
+                    db.setTransactionSuccessful()
+                    return@synchronized id
+                }
+            }
+
+            val values = ContentValues().apply {
+                put("canonical_key", key)
+                put("label", cleanLabel)
+                put("node_type", nodeType.wire)
+                put("summary", cipher.encryptField(safeSummary))
+                put("strength", safeStrength)
+                put("source_tag", safeSource)
+                put("created_at", updatedAtMs)
+                put("updated_at", updatedAtMs)
+                put("last_recalled_at", updatedAtMs)
+            }
+            val id = db.insertOrThrow("kg_nodes", null, values)
+            db.setTransactionSuccessful()
+            id
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    /**
+     * Restores an edge snapshot verbatim for backup recovery, preserving exact [weight]
+     * and [updatedAtMs] without inflating edge weights on re-import.
+     */
+    fun restoreEdgeSnapshot(
+        fromNodeId: Long,
+        toNodeId: Long,
+        relation: String,
+        weight: Float = 1.0f,
+        evidenceMemoryId: Long? = null,
+        updatedAtMs: Long = System.currentTimeMillis(),
+    ): Long = synchronized(writeLock) {
+        val cleanRel = relation.trim().lowercase().replace(WHITESPACE_REGEX, "_").take(48).ifEmpty { "related_to" }
+        val safeWeight = if (weight.isFinite()) weight.coerceIn(0f, 10.0f) else 1.0f
+        val db = dbHelper.writable
+
+        db.beginTransaction()
+        try {
+            db.rawQuery(
+                "SELECT id FROM kg_edges WHERE from_node_id = ? AND to_node_id = ? AND relation = ?",
+                arrayOf(fromNodeId.toString(), toNodeId.toString(), cleanRel),
+            ).use { c ->
+                if (c.moveToFirst()) {
+                    val id = c.getLong(0)
+                    val values = ContentValues().apply {
+                        put("weight", safeWeight)
+                        if (evidenceMemoryId != null) put("evidence_memory_id", evidenceMemoryId)
+                        put("updated_at", updatedAtMs)
+                    }
+                    db.update("kg_edges", values, "id = ?", arrayOf(id.toString()))
+                    db.setTransactionSuccessful()
+                    return@synchronized id
+                }
+            }
+
+            val values = ContentValues().apply {
+                put("from_node_id", fromNodeId)
+                put("to_node_id", toNodeId)
+                put("relation", cleanRel)
+                put("weight", safeWeight)
+                if (evidenceMemoryId != null) put("evidence_memory_id", evidenceMemoryId)
+                put("created_at", updatedAtMs)
+                put("updated_at", updatedAtMs)
+            }
+            val id = db.insertOrThrow("kg_edges", null, values)
+            db.setTransactionSuccessful()
+            id
+        } finally {
+            db.endTransaction()
+        }
+    }
+
     fun upsertMemoryVector(
         memoryId: Long,
         text: String,
@@ -310,6 +424,48 @@ class SqliteKnowledgeGraphStore(
             hopDistances = hopDistances.filterKeys { it in resolvedNodeIds },
             edgeHops = validEdgeHops,
         )
+    }
+
+    /**
+     * Returns an un-truncated page of resolved KG edges ordered deterministically by edge ID
+     * for lossless full-graph backup exports.
+     */
+    fun listEdgesPage(limit: Int = 500, offset: Int = 0): List<KgEdgeView> {
+        val safeLimit = limit.coerceIn(0, 5_000)
+        val safeOffset = offset.coerceAtLeast(0)
+        if (safeLimit == 0) return emptyList()
+        val out = mutableListOf<KgEdgeView>()
+        dbHelper.readable.rawQuery(
+            "SELECT e.id, e.from_node_id, e.to_node_id, e.relation, e.weight, e.evidence_memory_id, " +
+                "e.created_at, e.updated_at, nf.label, nf.node_type, nt.label, nt.node_type " +
+                "FROM kg_edges e " +
+                "INNER JOIN kg_nodes nf ON nf.id = e.from_node_id " +
+                "INNER JOIN kg_nodes nt ON nt.id = e.to_node_id " +
+                "ORDER BY e.id ASC LIMIT ? OFFSET ?",
+            arrayOf(safeLimit.toString(), safeOffset.toString()),
+        ).use { c ->
+            while (c.moveToNext()) {
+                val rawWeight = c.getFloat(4)
+                val edge = KgEdge(
+                    id = c.getLong(0),
+                    fromNodeId = c.getLong(1),
+                    toNodeId = c.getLong(2),
+                    relation = c.getString(3),
+                    weight = if (rawWeight.isFinite()) rawWeight else 1.0f,
+                    evidenceMemoryId = if (c.isNull(5)) null else c.getLong(5),
+                    createdAt = c.getLong(6),
+                    updatedAt = c.getLong(7),
+                )
+                out += KgEdgeView(
+                    edge = edge,
+                    fromLabel = c.getString(8),
+                    fromType = KgNodeType.fromWire(c.getString(9)),
+                    toLabel = c.getString(10),
+                    toType = KgNodeType.fromWire(c.getString(11)),
+                )
+            }
+        }
+        return out
     }
 
     /** Returns resolved 1-hop edges connected to [nodeId] for the interactive KG Explorer UI. */
@@ -602,11 +758,19 @@ class SqliteKnowledgeGraphStore(
     fun listAllNodes(limit: Int = 100): List<KgNode> {
         val safeLimit = limit.coerceIn(0, 5000)
         if (safeLimit == 0) return emptyList()
+        return listNodesPage(limit = safeLimit, offset = 0)
+    }
+
+    /** Paginated KG node listing without a global row cap, used by backup/export. */
+    fun listNodesPage(limit: Int = 500, offset: Int = 0): List<KgNode> {
+        val safeLimit = limit.coerceIn(0, 5000)
+        val safeOffset = offset.coerceAtLeast(0)
+        if (safeLimit == 0) return emptyList()
         val out = mutableListOf<KgNode>()
         dbHelper.readable.rawQuery(
             "SELECT id, canonical_key, label, node_type, summary, strength, source_tag, created_at, updated_at, last_recalled_at " +
-                "FROM kg_nodes ORDER BY strength DESC, updated_at DESC LIMIT ?",
-            arrayOf(safeLimit.toString()),
+                "FROM kg_nodes ORDER BY id ASC LIMIT ? OFFSET ?",
+            arrayOf(safeLimit.toString(), safeOffset.toString()),
         ).use { c ->
             while (c.moveToNext()) {
                 val rawStrength = c.getFloat(5)
@@ -625,6 +789,19 @@ class SqliteKnowledgeGraphStore(
             }
         }
         return out
+    }
+
+    /** Executes [block] atomically inside a single SQLite write transaction (rolls back on any exception). */
+    fun <T> runInTransaction(block: () -> T): T = synchronized(writeLock) {
+        val db = dbHelper.writable
+        db.beginTransaction()
+        try {
+            val result = block()
+            db.setTransactionSuccessful()
+            result
+        } finally {
+            db.endTransaction()
+        }
     }
 
     private fun fetchNodesByIds(ids: Collection<Long>): Map<Long, KgNode> {

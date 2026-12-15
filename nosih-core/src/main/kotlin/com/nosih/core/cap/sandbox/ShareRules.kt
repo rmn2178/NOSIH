@@ -1,8 +1,6 @@
 package com.nosih.core.cap.sandbox
 
 import java.io.File
-import java.nio.file.Files
-import java.nio.file.LinkOption
 import com.nosih.core.workspace.SandboxError
 import com.nosih.core.workspace.SandboxPaths
 
@@ -12,7 +10,8 @@ object ShareRules {
 
     /**
      * [path] 是沙箱路径(相对路径以 /workspace 为基),必须在工作区里、经 [SandboxPort.hostPath] 解析(链接逃逸为 null),
-     * 是普通文件(不跟随链接)、不超过 100 MB;[name] 默认用文件自己的名字,必须是不含控制字符的单个文件名。
+     * 并经 [SandboxPort.files] 以 `O_NOFOLLOW` 核实为普通文件、单硬链接、不超过 100 MB;
+     * [name] 默认用文件自己的名字,必须是不含控制字符的单个文件名。
      * 返回宿主文件与保存名;不合规则抛 [SandboxError]。
      */
     fun check(sandbox: SandboxPort, workspace: String, path: String, name: String?): Pair<File, String> {
@@ -23,11 +22,11 @@ object ShareRules {
         val given = name?.trim() ?: f.name
         if (!plainName(given)) throw SandboxError("invalid_arguments", "name: must be a plain file name without control characters", recoverable = true)
         val saveAs = fitName(given)
-        val hp = f.toPath()
-        if (!Files.exists(hp, LinkOption.NOFOLLOW_LINKS)) throw SandboxError("file_not_found", "$p does not exist.", recoverable = true)
-        if (!Files.isRegularFile(hp, LinkOption.NOFOLLOW_LINKS)) throw SandboxError("not_a_file", "$p is not a regular file.", recoverable = true)
-        val size = Files.size(hp)
-        if (size > MAX_BYTES) throw SandboxError("file_too_large", "$p is ${size shr 20} MB; at most 100 MB can be shared.", recoverable = true)
+        val (root, rel) = sandbox.hostRoot(workspace, p, forWrite = true)
+            ?: throw SandboxError("path_outside_workspace", "Only files inside /workspace can be shared; links that lead outside are refused.", recoverable = true)
+        sandbox.files.openRead(root, rel).use { g ->
+            if (g.size > MAX_BYTES) throw SandboxError("file_too_large", "$p is ${g.size shr 20} MB; at most 100 MB can be shared.", recoverable = true)
+        }
         return f to saveAs
     }
 

@@ -118,9 +118,20 @@ object MiniAppTransfer {
      * 外面给的地址只收 content://，而且不能是 NOSIH 自己的内容提供方（[ownPackage] 或以它开头的授权）：
      * 不然别的 App 能借导入页让 NOSIH 读自己的附件、小应用文件（借刀）。
      */
-    internal fun acceptsUri(scheme: String?, authority: String?, ownPackage: String): Boolean =
-        scheme.equals(ContentResolver.SCHEME_CONTENT, ignoreCase = true) && !authority.isNullOrEmpty() &&
-            authority != ownPackage && !authority.startsWith("$ownPackage.")
+    internal fun acceptsUri(scheme: String?, authority: String?, ownPackage: String): Boolean {
+        if (!scheme.equals(ContentResolver.SCHEME_CONTENT, ignoreCase = true) || authority.isNullOrEmpty()) return false
+        val at = authority.indexOf('@')
+        val host = if (at >= 0) {
+            if (authority.indexOf('@', at + 1) >= 0) return false
+            val userPrefix = authority.substring(0, at)
+            if (userPrefix.isEmpty() || !userPrefix.all { it in '0'..'9' }) return false
+            authority.substring(at + 1)
+        } else {
+            authority
+        }
+        if (host.isEmpty()) return false
+        return !host.equals(ownPackage, ignoreCase = true) && !host.startsWith("$ownPackage.", ignoreCase = true)
+    }
 
     /** 从别的 App 给的 [uri] 读包：最多读上限加一个字节，超了就失败。 */
     suspend fun read(context: Context, uri: Uri): Result<PackageContent> = readBytes(context, uri).mapCatching { b ->

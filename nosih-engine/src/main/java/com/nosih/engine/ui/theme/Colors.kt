@@ -85,8 +85,8 @@ class MikaColors(
             bg = page, surface = surface, fill = fill, ink = ink, ink2 = ink2, ink3 = ink3, inkSoft = inkSoft, hair = hair, edge = edge,
             accent = accent, accentSoft = accentSoft, onAccent = onAccent,
             ok = ok, okSoft = okSoft, warn = warn, warnSolid = warnSolid, warnSoft = warnSoft, bad = bad, badSoft = badSoft,
-            neutralSoft = neutralSoft, answer = if (isDark) Color(0xFF1C1C1F) else Color(0xFFF4F5F7), greySoft = greySoft,
-            glass = if (isDark) glass else Color(0xF5FFFFFF), glassEdge = glassEdge,
+            neutralSoft = neutralSoft, answer = if (isDark) Color(0xFF12151E) else Color(0xFFEFF3F9), greySoft = greySoft,
+            glass = if (isDark) Color(0xE6101218) else Color(0xF5FFFFFF), glassEdge = glassEdge,
             cardShadow = cardShadow, floatShadow = floatShadow, thumb = thumb, series = series, seriesOther = seriesOther,
             grid = grid, isDark = isDark,
         )
@@ -97,10 +97,10 @@ class MikaColors(
      * 深色下页面纯黑,分组深灰。
      */
     fun forPlainList(): MikaColors = MikaColors(
-        bg = if (isDark) Color(0xFF000000) else Color(0xFFF2F2F4),
-        surface = if (isDark) Color(0xFF1C1C1E) else Color(0xFFFFFFFF),
+        bg = if (isDark) ObsidianCanvas else PlatinumCanvas,
+        surface = if (isDark) CarbonSurface else Color(0xFFFFFFFF),
         fill = fill, ink = ink, ink2 = ink2, ink3 = ink3, inkSoft = inkSoft, hair = hair,
-        edge = Color.Transparent,
+        edge = if (isDark) ObsidianHairline else Color(0xFFD4DCE8),
         accent = accent, accentSoft = accentSoft, onAccent = onAccent,
         ok = ok, okSoft = okSoft, warn = warn, warnSolid = warnSolid, warnSoft = warnSoft, bad = bad, badSoft = badSoft,
         neutralSoft = neutralSoft, answer = answer, greySoft = greySoft, glass = glass, glassEdge = glassEdge,
@@ -113,71 +113,82 @@ class MikaColors(
         get() = accent.copy(alpha = if (isDark) 0.24f else 0.09f).compositeOver(if (isDark) bg else surface)
 }
 
+/** NOSIH "Obsidian Neural" brand tokens. */
+val ObsidianCanvas = Color(0xFF08090C)
+val CarbonSurface = Color(0xFF101218)
+val SlateFill = Color(0xFF171B24)
+val ObsidianHairline = Color(0xFF262D3D)
+val IceCyan = Color(0xFF5BE2FF)
+val NeuralViolet = Color(0xFF8B7CFF)
+val MetallicSilver = Color(0xFFD8E0EC)
+val PlatinumCanvas = Color(0xFFF4F6FA)
+val DeepCyan = Color(0xFF007694)
+
 val LightColors = MikaColors(
-    bg = Color(0xFFF7F7F8),
+    bg = PlatinumCanvas,
     surface = Color(0xFFFFFFFF),
-    fill = Color(0x0A000000),
-    ink = Color(0xFF1C1C1E),
-    ink2 = Color(0xFF5F6068),
-    ink3 = Color(0xFF9A9BA3),
-    inkSoft = Color(0xFF4A4A50),
-    hair = Color(0x12000000),
-    edge = Color(0x0D000000),
-    accent = Color(0xFF0A7CFF),
-    accentSoft = Color(0x1A0A7CFF),
+    fill = Color(0xFFE9EEF6),
+    ink = Color(0xFF0D1117),
+    ink2 = Color(0xFF525D70),
+    ink3 = Color(0xFF5E697C),
+    inkSoft = Color(0xFF394354),
+    hair = Color(0xFFD4DCE8),
+    edge = Color(0xFFD4DCE8),
+    accent = DeepCyan,
+    accentSoft = Color(0x1A007694),
     onAccent = Color(0xFFFFFFFF),
-    ok = Color(0xFF1F9D55),
-    okSoft = Color(0x1F1F9D55),
-    warn = Color(0xFFB86E00),
-    warnSolid = Color(0xFFFF9F0A),
-    warnSoft = Color(0x1FFF9F0A),
-    bad = Color(0xFFE5483D),
-    badSoft = Color(0x1AE5483D),
-    neutralSoft = Color(0x0B000000),
-    answer = Color(0x09000000),
-    greySoft = Color(0x1F767680),
-    glass = Color(0xB8FFFFFF),
-    glassEdge = Color(0x0F000000),
-    cardShadow = Color(0xFF000000),
-    floatShadow = Color(0xFF000000),
+    ok = Color(0xFF107E5B),
+    okSoft = Color(0x1F107E5B),
+    warn = Color(0xFF9A5B00),
+    warnSolid = Color(0xFFF59E0B),
+    warnSoft = Color(0x1FF59E0B),
+    bad = Color(0xFFC82838),
+    badSoft = Color(0x1AC82838),
+    neutralSoft = Color(0xFFE9EEF6),
+    answer = Color(0xFFEFF3F9),
+    greySoft = Color(0xFFDCE3EE),
+    glass = Color(0xE8FFFFFF),
+    glassEdge = Color(0xFFD4DCE8),
+    cardShadow = Color(0xFF0D1117),
+    floatShadow = Color(0xFF0D1117),
     thumb = Color(0xFFFFFFFF),
-    series = listOf(Color(0xFF2A78D6), Color(0xFFEB6834), Color(0xFF1BAF7A)),
-    seriesOther = Color(0xFFB4B5BC),
-    grid = Color(0x0F000000),
+    series = listOf(DeepCyan, Color(0xFF6B5CE7), Color(0xFF107E5B)),
+    seriesOther = Color(0xFF9AA6BA),
+    grid = Color(0xFFD4DCE8),
     isDark = false,
 )
 
 val DarkColors = MikaColors(
-    bg = Color(0xFF0E0E10),
-    surface = Color(0xFF1A1A1D),
-    fill = Color(0x0FFFFFFF),
-    ink = Color(0xFFF2F2F4),
-    ink2 = Color(0xFFA4A5AD),
-    ink3 = Color(0xFF6C6D75),
-    inkSoft = Color(0xFFC6C6CD),
-    hair = Color(0x14FFFFFF),
-    edge = Color(0x0FFFFFFF),
-    accent = Color(0xFF3D97FF),
-    accentSoft = Color(0x293D97FF),
-    onAccent = Color(0xFFFFFFFF),
-    ok = Color(0xFF3CCF7A),
-    okSoft = Color(0x243CCF7A),
-    warn = Color(0xFFFFB340),
-    warnSolid = Color(0xFFFF9F0A),
-    warnSoft = Color(0x29FF9F0A),
-    bad = Color(0xFFFF6961),
-    badSoft = Color(0x24FF6961),
-    neutralSoft = Color(0x12FFFFFF),
-    answer = Color(0x0DFFFFFF),
-    greySoft = Color(0x38767680),
-    glass = Color(0xB81A1A1D),
-    glassEdge = Color(0x14FFFFFF),
+    bg = ObsidianCanvas,
+    surface = CarbonSurface,
+    fill = SlateFill,
+    ink = Color(0xFFF2F5FA),
+    ink2 = Color(0xFF9AA6BA),
+    ink3 = Color(0xFF8290A8),
+    inkSoft = Color(0xFFC5CFDF),
+    hair = ObsidianHairline,
+    edge = ObsidianHairline,
+    accent = IceCyan,
+    accentSoft = Color(0x295BE2FF),
+    onAccent = ObsidianCanvas,
+    ok = Color(0xFF38D9A9),
+    okSoft = Color(0x2438D9A9),
+    warn = Color(0xFFFFC04D),
+    warnSolid = Color(0xFFFFA826),
+    warnSoft = Color(0x29FFA826),
+    bad = Color(0xFFFF6B7A),
+    badSoft = Color(0x24FF6B7A),
+    neutralSoft = SlateFill,
+    answer = Color(0xFF12151E),
+    greySoft = Color(0xFF222836),
+    glass = Color(0xE0101218),
+    glassEdge = Color(0xFF2A3245),
     cardShadow = Color.Transparent,
     floatShadow = Color(0xFF000000),
-    thumb = Color(0xFFFFFFFF),
-    series = listOf(Color(0xFF3987E5), Color(0xFFD95926), Color(0xFF199E70)),
-    seriesOther = Color(0xFF5A5B62),
-    grid = Color(0x12FFFFFF),
+    thumb = Color(0xFFF2F5FA),
+    series = listOf(IceCyan, NeuralViolet, Color(0xFF38D9A9)),
+    seriesOther = Color(0xFF8290A8),
+    grid = Color(0xFF1E2433),
     isDark = true,
 )
 
@@ -195,12 +206,12 @@ fun palette(dark: Boolean, accent: ThemeAccent): MikaColors {
  */
 fun accentTone(accent: ThemeAccent, dark: Boolean): Pair<Color, Color> = when (accent) {
     ThemeAccent.Blue -> (if (dark) DarkColors else LightColors).let { it.accent to it.onAccent }
-    ThemeAccent.Indigo -> Color(if (dark) 0xFF7D7AFF else 0xFF5856D6) to Color.White
-    ThemeAccent.Purple -> Color(if (dark) 0xFFBF5AF2 else 0xFF9B3FD9) to Color.White
-    ThemeAccent.Pink -> Color(if (dark) 0xFFFF4F80 else 0xFFE0306A) to Color.White
-    ThemeAccent.Teal -> Color(if (dark) 0xFF1E9E97 else 0xFF0A8F8A) to Color.White
-    // 深色下的石墨是浅灰,上面配深色字
-    ThemeAccent.Graphite -> if (dark) Color(0xFFE5E5EA) to Color(0xFF1C1C1E) else Color(0xFF3A3A3C) to Color.White
+    ThemeAccent.Indigo -> if (dark) NeuralViolet to ObsidianCanvas else Color(0xFF5850D8) to Color.White
+    ThemeAccent.Purple -> if (dark) Color(0xFFC77DFF) to ObsidianCanvas else Color(0xFF8B35C9) to Color.White
+    ThemeAccent.Pink -> if (dark) Color(0xFFFF6B9D) to ObsidianCanvas else Color(0xFFD42A62) to Color.White
+    ThemeAccent.Teal -> if (dark) Color(0xFF38D9C0) to ObsidianCanvas else Color(0xFF077D78) to Color.White
+    // 深色下的石墨是金属银,上面配深黑曜石字
+    ThemeAccent.Graphite -> if (dark) MetallicSilver to ObsidianCanvas else Color(0xFF2D3648) to Color.White
 }
 
 /** 没有包在 [MikaTheme] 里时(比如界面测试)按浅色。 */

@@ -2,7 +2,8 @@
 
 namespace ops {
 
-// Static member definition
-std::unique_ptr<Logger> LogManager::instance_ = nullptr;
+// Static member definitions
+std::mutex LogManager::mutex_;
+std::shared_ptr<Logger> LogManager::instance_ = nullptr;
 
 } // namespace ops

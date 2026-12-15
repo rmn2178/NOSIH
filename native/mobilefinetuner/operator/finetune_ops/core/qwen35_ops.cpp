@@ -106,8 +106,11 @@ struct DeltaBackward : BackwardFunction {
         ki.resize(qi.size());
         e.resize(B * S * Hv);
         beta.resize(e.size());
-        if (uint64_t(B) * Hv * uint64_t(S + 1) >
-            std::numeric_limits<size_t>::max() / sizeof(float) / K / V)
+        if (B <= 0 || S < 0 || Hk <= 0 || Hv <= 0 || K <= 0 || V <= 0)
+            throw std::invalid_argument("Gated DeltaNet invalid state dimensions");
+        if (static_cast<uint64_t>(B) * static_cast<uint64_t>(Hv) * static_cast<uint64_t>(S + 1) >
+            std::numeric_limits<size_t>::max() / sizeof(float) /
+                static_cast<size_t>(K) / static_cast<size_t>(V))
             throw std::invalid_argument("Gated DeltaNet state size overflow");
         states.resize(size_t(B) * Hv * (S + 1) * K * V, 0.0f);
     }

@@ -8,8 +8,8 @@
     <string name="chat_greeting_evening">좋은 저녁이에요</string>
     <string name="chat_greeting_night">늦은 시간이네요</string>
     <string name="chat_empty_prompt">NOSIH가 무엇을 할까요?</string>
-    <string name="chat_example_github_star">https://github.com/nosih/engine 를 열고 이 프로젝트에 별을 달아 줘</string>
-    <string name="chat_example_follow">X를 열어 Wang Zan(@wangzan101)을 검색하고 계정을 팔로우해 줘</string>
+    <string name="chat_example_github_star">https://github.com/rmn2178/nosih 를 열고 이 프로젝트에 별을 달아 줘</string>
+    <string name="chat_example_follow">Every morning at 8, remind me to review my schedule and weather.</string>
     <string name="chat_example_group_summary">WhatsApp에서 오늘 읽지 않은 메시지를 요약하고 답장이 필요한 내용을 표시해 줘</string>
     <string name="chat_example_alarms">내일 아침 9시 40분, 9시 50분, 10시에 알람을 맞춰 줘</string>
     <string name="chat_example_replace_title">현재 초안을 바꿀까요?</string>
@@ -276,7 +276,7 @@
         <item quantity="other">%1$d개는 보관하지 않음</item>
     </plurals>
     <string name="chat_example_github_star_title">GitHub 프로젝트에 스타 주기</string>
-    <string name="chat_example_follow_title">크리에이터 팔로우</string>
+    <string name="chat_example_follow_title">Set a daily reminder</string>
     <string name="chat_example_group_summary_title">단체 채팅 요약</string>
     <string name="chat_example_alarms_title">알람 몇 개 설정</string>
     <string name="chat_example_pdf_title">PDF 요약</string>
@@ -315,11 +315,11 @@
     <string name="chat_idea_meeting">내일 오후 3시에 회의 일정 추가해 줘</string>
     <!-- 空对话推广卡上的一句话说明;完整提示词点了才填进输入框 -->
     <string name="chat_example_github_star_blurb">오픈 소스 NOSIH 프로젝트 응원하기</string>
-    <string name="chat_example_follow_blurb">개발자를 팔로우하고 대화에 참여하기</string>
+    <string name="chat_example_follow_blurb">Automate your daily routine with NOSIH</string>
     <string name="chat_example_group_summary_blurb">오늘 읽지 않은 메시지를 한 줄로</string>
     <string name="chat_example_share_title">친구에게 NOSIH 공유</string>
     <string name="chat_example_share_blurb">필요한 친구에게 추천하기</string>
-    <string name="chat_example_share">NOSIH 프로젝트 링크 https://github.com/nosih/engine를 친구에게 공유하고, 휴대폰을 대신 조작해 준다고 알려 줘</string>
+    <string name="chat_example_share">NOSIH 프로젝트 링크 https://github.com/rmn2178/nosih를 친구에게 공유하고, 휴대폰을 대신 조작해 준다고 알려 줘</string>
     <string name="chat_video">동영상</string>
     <string name="chat_video_play">재생</string>
     <string name="chat_editing_message">메시지 수정 중</string>
